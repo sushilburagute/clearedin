@@ -821,6 +821,7 @@ try {
     );
 } catch (error) {
   results.error = error.message;
+  if (soakFixture) results.sourceZipSha256 = soakFixture.sourceZipSha256;
   console.error(error.message);
   process.exitCode = 1;
 } finally {

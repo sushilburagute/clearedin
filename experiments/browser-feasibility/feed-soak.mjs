@@ -236,7 +236,15 @@ export async function runSoakBaseline({ page, until, fixture, trace }) {
   }
 }
 
-async function classifyProbe({ key, cycle, feed, fixture, until, start }) {
+async function classifyProbe({
+  key,
+  cycle,
+  feed,
+  fixture,
+  until,
+  start,
+  append = false,
+}) {
   const text = `Synthetic organic compiler project liveness ${key}`;
   const hits = fixture.watchProbe(text);
   const selector = `article[data-soak-probe="${key}"]`;
@@ -250,9 +258,15 @@ async function classifyProbe({ key, cycle, feed, fixture, until, start }) {
     text.textContent = ${JSON.stringify(text)};
     node.append(text);
     const feed = document.querySelector('[role=feed]');
-    feed.querySelector('article:not(:has(${SPONSORED}))').remove();
-    feed.prepend(node);
-    scrollTo(0, 0);
+    const replace = ${JSON.stringify(append ? ':not([data-soak-probe])' : '')};
+    feed.querySelector('article:not(:has(${SPONSORED}))' + replace).remove();
+    if (${append}) {
+      feed.append(node);
+      node.scrollIntoView({ block: 'center' });
+    } else {
+      feed.prepend(node);
+      scrollTo(0, 0);
+    }
     return !node.hidden && node.getBoundingClientRect().height > 0;
   })()`);
   assert(visible, `${key} probe was initially visible`);
@@ -290,6 +304,84 @@ async function waitVisible(feed, until, selector, label) {
   })()`),
     label,
   );
+}
+
+async function revealProbe(feed, until, selector, label) {
+  const startedAt = performance.now();
+  await feed.evaluate(
+    `document.querySelector(${JSON.stringify(selector)}).previousElementSibling.shadowRoot.querySelector('button').click()`,
+  );
+  await waitVisible(feed, until, selector, label);
+  return Math.round(performance.now() - startedAt);
+}
+
+async function checkMutationBurst({ feed, until, fixture }) {
+  const count = 120;
+  const addedInOneMutation = await feed.evaluate(`(() => {
+    const feed = document.querySelector('[role=feed]');
+    const fragment = document.createDocumentFragment();
+    for (let index = 0; index < ${count}; ++index) {
+      const node = document.createElement('div');
+      node.dataset.soakBurst = '';
+      node.hidden = true;
+      fragment.append(node);
+    }
+    return new Promise(resolve => {
+      const observer = new MutationObserver(records => {
+        observer.disconnect();
+        const record = records.find(({addedNodes}) => addedNodes[0]?.hasAttribute?.('data-soak-burst'));
+        resolve(record?.addedNodes.length ?? 0);
+      });
+      observer.observe(feed, { childList: true });
+      feed.append(fragment);
+    });
+  })()`);
+  assert.equal(
+    addedInOneMutation,
+    count,
+    'Unrelated nodes arrived in one childList mutation',
+  );
+  const { observation, selector } = await classifyProbe({
+    key: 'mutationBurst',
+    cycle: 1,
+    feed,
+    fixture,
+    until,
+    start: performance.now(),
+    append: true,
+  });
+  assert.equal(
+    await feed.evaluate(
+      `Boolean(document.querySelector('article[hidden]:has(${SPONSORED})'))`,
+    ),
+    false,
+    'Sponsored posts stay visible during post-burst filtering',
+  );
+  const revealMs = await revealProbe(
+    feed,
+    until,
+    selector,
+    'post-burst probe restored by Show',
+  );
+  const pauseProbe = await classifyProbe({
+    key: 'mutationBurstPause',
+    cycle: 2,
+    feed,
+    fixture,
+    until,
+    start: performance.now(),
+    append: true,
+  });
+  return {
+    pauseSelector: pauseProbe.selector,
+    evidence: {
+      addedInOneMutation,
+      providerRequests: observation.providerRequests,
+      classifiedAndHiddenMs: observation.classifiedAndHiddenMs,
+      revealMs,
+      pauseProbeProviderRequests: pauseProbe.observation.providerRequests,
+    },
+  };
 }
 
 async function checkReloadFromJobs({ page, until, fixture, message }) {
@@ -330,6 +422,30 @@ async function checkReloadFromJobs({ page, until, fixture, message }) {
       until,
       start: performance.now(),
     });
+    const { evidence, pauseSelector } = await checkMutationBurst({
+      feed,
+      until,
+      fixture,
+    });
+    await message({ type: 'SET_ENABLED', enabled: false });
+    await waitVisible(
+      feed,
+      until,
+      pauseSelector,
+      'second post-burst probe restored by Pause',
+    );
+    const fixtureState = await feed.evaluate(`({
+      articles: document.querySelectorAll('article').length,
+      sponsoredVisible: [...document.querySelectorAll('article:has(${SPONSORED})')].filter(article => !article.hidden && article.getBoundingClientRect().height > 0).length,
+      hiddenArticles: document.querySelectorAll('article[hidden]').length,
+      ownedNodes: document.querySelectorAll(${JSON.stringify(OWNED)}).length,
+    })`);
+    assert.deepEqual(fixtureState, {
+      articles: ARTICLE_COUNT,
+      sponsoredVisible: ARTICLE_COUNT / 10,
+      hiddenArticles: 0,
+      ownedNodes: 0,
+    });
     return {
       from: '/jobs/',
       to: '/feed/',
@@ -337,13 +453,10 @@ async function checkReloadFromJobs({ page, until, fixture, message }) {
       requestsBeforeReload: 0,
       freshPostRequestsAfterReload: observation.providerRequests,
       classifiedAndHiddenMs: observation.classifiedAndHiddenMs,
+      mutationBurst: { ...evidence, restoredAfterPause: fixtureState },
     };
   } finally {
-    try {
-      await message({ type: 'SET_ENABLED', enabled: false });
-    } finally {
-      await feed.close();
-    }
+    await feed.close();
   }
 }
 
@@ -479,15 +592,16 @@ export async function runFeedSoak({
       until,
       start,
     });
-    const revealStartedAt = performance.now();
-    await feed.evaluate(
-      `document.querySelector(${JSON.stringify(selector)}).previousElementSibling.shadowRoot.querySelector('button').click()`,
+    const restoreMs = await revealProbe(
+      feed,
+      until,
+      selector,
+      `${key} probe restored by Show`,
     );
-    await waitVisible(feed, until, selector, `${key} probe restored by Show`);
     checkpoints.push({
       ...observation,
       restoredBy: 'show',
-      restoreMs: Math.round(performance.now() - revealStartedAt),
+      restoreMs,
     });
   }
   let cycles = 0;

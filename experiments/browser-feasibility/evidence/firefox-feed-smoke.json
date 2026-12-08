@@ -1,12 +1,12 @@
 {
   "browser": "161.0.1",
-  "archiveSha256": "aa7ae527bce26cfb776c909137ba0985146cf84d0030d79b6bacc4523113f8d2",
+  "archiveSha256": "b4d25715c74d1f9e9a508be57bf0311ecd4fffc18511c996fb4347d3011b5eaf",
   "posts": 200,
   "hiddenBeforeReveal": 10,
   "hiddenAfterPause": 0,
-  "requests": 10,
+  "requests": 11,
   "unexpectedRequests": 0,
-  "requestsInFlightHighWater": 2,
+  "requestsInFlightHighWater": 1,
   "feedLoads": 1,
   "permission": "pregranted in disposable test profile",
   "transport": "loopback only"

@@ -1,6 +1,6 @@
 {
   "family": "firefox",
-  "timestamp": "2026-12-08T03:56:13.174Z",
+  "timestamp": "2026-12-08T04:10:03.972Z",
   "checks": [
     {
       "name": "packaged WXT ZIP temporary add-on loaded",
@@ -39,7 +39,7 @@
   "upgrade": {
     "from": "0.1.0",
     "to": "0.1.1",
-    "sourceZipSha256": "aa7ae527bce26cfb776c909137ba0985146cf84d0030d79b6bacc4523113f8d2"
+    "sourceZipSha256": "b4d25715c74d1f9e9a508be57bf0311ecd4fffc18511c996fb4347d3011b5eaf"
   },
   "version": "161.0.1"
 }

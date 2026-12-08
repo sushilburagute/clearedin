@@ -763,6 +763,15 @@ describe('lifecycle, identity and reversible rendering', () => {
     await second.flush();
     expect(second.post.hidden).toBe(false);
     expect(second.health.at(-1)).toBe(false);
+    second.mutate(
+      second.root,
+      'childList',
+      Array.from({ length: 101 }, () => second.document.createElement('span')),
+    );
+    await vi.advanceTimersByTimeAsync(1200);
+    second.intersect();
+    expect(second.health).toEqual([true, false]);
+    expect(second.posts).toHaveLength(1);
     second.stop();
   });
   it('bounds hostile mutation batches and ignores extension-owned changes', async () => {
@@ -781,6 +790,23 @@ describe('lifecycle, identity and reversible rendering', () => {
     await h.flush();
     expect(h.post.hidden).toBe(false);
     expect(h.health.at(-1)).toBe(false);
+    const observationsBeforeRecovery = h.observe.mock.calls.length;
+    for (let i = 0; i < 4; i++) {
+      h.mutate(
+        h.root,
+        'childList',
+        Array.from({ length: 101 }, () => h.document.createElement('span')),
+      );
+      await vi.advanceTimersByTimeAsync(250);
+      expect(h.health).toEqual([true, false]);
+      expect(h.observe).toHaveBeenCalledTimes(observationsBeforeRecovery);
+    }
+    await vi.advanceTimersByTimeAsync(300);
+    h.intersect();
+    await h.flush();
+    expect(h.health).toEqual([true, false, true]);
+    expect(h.posts).toHaveLength(2);
+    expect(h.posts[1]!.identity.nodeGeneration).not.toBe(id.nodeGeneration);
     h.stop();
   });
 });

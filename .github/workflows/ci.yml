@@ -71,8 +71,17 @@ jobs:
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath apps/extension/.output/firefox-mv3
       - run: node experiments/browser-feasibility/browser-runner.mjs chrome --upgrade
       - run: node experiments/browser-feasibility/browser-runner.mjs firefox --upgrade
+      - name: Exercise packaged Chrome filtering on the offline home feed
+        env:
+          CLEAREDIN_SOAK_MINUTES: '0.1'
+        run: node experiments/browser-feasibility/browser-runner.mjs chrome --soak --route-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-upgrade-evidence
           path: experiments/browser-feasibility/results/*-upgrade.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-feed-smoke
+          path: experiments/browser-feasibility/results/chrome-soak-short-*.json
           if-no-files-found: error
