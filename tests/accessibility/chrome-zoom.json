@@ -1,0 +1,66 @@
+{
+  "browser": "158.0.8127.108",
+  "actualZoom": 2,
+  "rows": [
+    {
+      "path": "/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/demo/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/how-it-works/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/install/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/setup/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/privacy/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/support/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/changelog/",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    },
+    {
+      "path": "/404.html",
+      "width": 392,
+      "scrollWidth": 392,
+      "dpr": 2
+    }
+  ],
+  "options": {
+    "actualZoom": 2,
+    "width": 392,
+    "scrollWidth": 392,
+    "dpr": 2
+  }
+}

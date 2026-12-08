@@ -16,7 +16,7 @@ import {
 } from './primitives';
 import {
   ConsentRecordSchema,
-  PreferencesSchema,
+  PreferencesPatchSchema,
   SettingsSchema,
 } from './settings';
 
@@ -48,7 +48,7 @@ const SetEnabledSchema = z.strictObject({
 const SetPreferencesSchema = z.strictObject({
   ...envelope,
   type: z.literal('SET_PREFERENCES'),
-  preferences: PreferencesSchema,
+  preferences: PreferencesPatchSchema,
 });
 const SetProviderSchema = z.strictObject({
   ...envelope,
@@ -248,6 +248,7 @@ export const BroadcastMessageSchema = z.discriminatedUnion('type', [
     ...envelope,
     type: z.literal('STATUS_CHANGED'),
     status: PublicStatusSchema,
+    preferencesChanged: z.literal(true).optional(),
   }),
 ]);
 

@@ -1,0 +1,34 @@
+/* Website-safe, stable --ci-* exports. No remote fonts or assets. */
+:root {
+  color-scheme: light dark;
+  --ci-canvas: #f7f8fa;
+  --ci-surface: #ffffff;
+  --ci-text: #17212b;
+  --ci-muted: #52606d;
+  --ci-accent: #0f766e;
+  --ci-on-accent: #ffffff;
+  --ci-border: #7b8794;
+  --ci-warning: #92400e;
+  --ci-error: #b42318;
+  --ci-font: 'Segoe UI', system-ui, sans-serif;
+  --ci-space-1: 4px;
+  --ci-space-2: 8px;
+  --ci-space-3: 12px;
+  --ci-space-4: 16px;
+  --ci-space-6: 24px;
+  --ci-space-8: 32px;
+  --ci-space-12: 48px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ci-canvas: #151d25;
+    --ci-surface: #202c36;
+    --ci-text: #f2f5f7;
+    --ci-muted: #b9c5cf;
+    --ci-accent: #6ee7d2;
+    --ci-on-accent: #102821;
+    --ci-border: #8d9ba8;
+    --ci-warning: #fcd58a;
+    --ci-error: #ffada6;
+  }
+}

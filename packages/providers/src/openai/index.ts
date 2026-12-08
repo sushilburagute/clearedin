@@ -2,6 +2,7 @@ import {
   ClassificationInputSchema,
   ClassificationResultSchema,
   MAX_PROVIDER_RESPONSE_BYTES,
+  ProviderCredentialSchema,
   REMOTE_CATEGORY_IDS,
   type ClassifierAdapter,
   type NetworkClient,
@@ -125,7 +126,7 @@ export function createOpenAIAdapter(network: NetworkClient): ClassifierAdapter {
       if (context.model !== OPENAI_CAPABILITIES.model)
         return fail('unsupported_model');
       if (!context.credential.trim()) return fail('credential_required');
-      if (context.credential.length > 4096 || /[\r\n]/.test(context.credential))
+      if (!ProviderCredentialSchema.safeParse(context.credential).success)
         return fail('invalid_credential');
       const parsed = ClassificationInputSchema.safeParse(raw);
       if (!parsed.success) return fail('invalid_request');

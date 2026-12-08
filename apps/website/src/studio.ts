@@ -55,6 +55,8 @@ export function mountStudio(document: Document) {
       content.hidden = outcome.hidden;
       collapsed.hidden = !outcome.hidden;
       post.classList.toggle('collapsed', outcome.hidden);
+      if (outcome.hidden) post.setAttribute('aria-describedby', reason.id);
+      else post.removeAttribute('aria-describedby');
       reason.textContent = outcome.message;
       if (outcome.hidden) hidden++;
       state.textContent = revealed.has(post)

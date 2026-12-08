@@ -8,7 +8,7 @@ import {
 import { CATEGORY_DEFINITIONS } from '@clearedin/taxonomy';
 import type {
   CategoryModes,
-  Preferences,
+  PreferencesPatch,
   ProviderId,
   Settings,
 } from '@clearedin/contracts';
@@ -94,6 +94,12 @@ export function PopupSurface({
         <>
           <h2>{statusHeading(status)}</h2>
           <p>{statusCopy(status)}</p>
+          {status.error?.code === 'estimated_cost_limit' && (
+            <p>
+              To allow requests without a cost cap, open settings, clear the
+              estimated daily cost cap under Usage limits, and save.
+            </p>
+          )}
           <dl className="ci-stats">
             <div>
               <dt>Provider</dt>
@@ -127,9 +133,6 @@ export function PopupSurface({
               Retry after {Math.ceil(status.error.retryAfterMs / 1000)} seconds.
             </p>
           )}
-          {status.dailyRequestsUsed === 0 && !status.error && (
-            <p>No classification requests today.</p>
-          )}
           {(status.enabled ||
             (mode !== 'unavailable' && status.consentGranted)) && (
             <Button
@@ -151,9 +154,11 @@ export function PopupSurface({
           )}
         </>
       )}
-      {mode !== 'unavailable' &&
-        status?.error?.code !== 'unsupported_route' &&
-        !status?.enabled && <p>Filtering runs on the LinkedIn home feed.</p>}
+      {mode === 'connected' && status && (
+        <p>
+          Reload the LinkedIn home feed if you arrived from another section.
+        </p>
+      )}
       <Button
         className={mode === 'unavailable' ? undefined : 'ci-secondary'}
         onClick={openSettings}
@@ -182,7 +187,11 @@ function SetupSection({
   collapsed: boolean;
   children: ReactNode;
 }) {
-  const heading = <h2 id={id}>{title}</h2>;
+  const heading = (
+    <h2 id={id} tabIndex={collapsed ? undefined : -1}>
+      {title}
+    </h2>
+  );
   return collapsed ? (
     <details className="ci-setup-details">
       <summary>{heading}</summary>
@@ -200,10 +209,12 @@ function PreferencesForm({
   controller,
   settings,
   busy,
+  feedback,
 }: {
   controller: OptionsController;
   settings: Settings;
   busy: boolean;
+  feedback: ReactNode;
 }) {
   const [ruleEdits, setRuleEdits] = useState<Partial<CategoryModes>>({});
   const [limitEdit, setLimit] = useState<string | null>(null);
@@ -222,23 +233,29 @@ function PreferencesForm({
   const limit = limitEdit ?? savedLimit;
   const cap = capEdit ?? savedCap;
   const currency = currencyEdit ?? savedCurrency;
+  const changedCategories = editableCategories.filter(
+    ({ id }) => modes[id] !== settings.categoryModes[id],
+  );
+  const changedCap =
+    cap !== savedCap || (cap !== '' && currency !== savedCurrency);
   const dirty =
-    CATEGORY_DEFINITIONS.some(
-      ({ id }) => modes[id] !== settings.categoryModes[id],
-    ) ||
-    limit !== savedLimit ||
-    cap !== savedCap ||
-    (cap !== '' && currency !== savedCurrency);
+    changedCategories.length > 0 || limit !== savedLimit || changedCap;
   return (
     <form
       onSubmit={async (event) => {
         event.preventDefault();
-        const preferences: Preferences = {
-          categoryModes: connected ? { ...modes, sponsored: 'show' } : modes,
-          dailyRequestLimit: Number(limit),
-          languages: ['en'],
-          estimatedCostCap:
-            cap === '' ? null : { amount: Number(cap), currency },
+        if (!dirty) return;
+        const preferences: PreferencesPatch = {
+          ...(changedCategories.length > 0 && {
+            categoryModes: Object.fromEntries(
+              changedCategories.map(({ id }) => [id, modes[id]]),
+            ),
+          }),
+          ...(limit !== savedLimit && { dailyRequestLimit: Number(limit) }),
+          ...(changedCap && {
+            estimatedCostCap:
+              cap === '' ? null : { amount: Number(cap), currency },
+          }),
         };
         if (await controller.setPreferences(preferences)) {
           setRuleEdits({});
@@ -249,7 +266,9 @@ function PreferencesForm({
       }}
     >
       <section aria-labelledby="categories-title">
-        <h2 id="categories-title">Choose what stays in your feed</h2>
+        <h2 id="categories-title" tabIndex={-1}>
+          Choose what stays in your feed
+        </h2>
         <p>
           Choose Hide to collapse matching posts. Always show takes priority
           when several categories match. Show normally leaves the decision to
@@ -276,7 +295,9 @@ function PreferencesForm({
         ))}
       </section>
       <section aria-labelledby="limits-title">
-        <h2 id="limits-title">Set usage limits</h2>
+        <h2 id="limits-title" tabIndex={-1}>
+          Set usage limits
+        </h2>
         <p>
           Connection tests, failures, and retries can count as requests. Your
           provider determines the amount billed.
@@ -342,8 +363,26 @@ function PreferencesForm({
             {dirty ? 'Unsaved changes' : 'No unsaved changes'}
           </span>
         </div>
+        {feedback}
       </section>
     </form>
+  );
+}
+
+function OptionsFeedback({
+  error,
+  notice,
+}: {
+  error: string | null;
+  notice: string | undefined;
+}) {
+  return (
+    <>
+      {error && <Notice error>{error}</Notice>}
+      <p className="ci-feedback" role="status">
+        {notice}
+      </p>
+    </>
   );
 }
 
@@ -390,12 +429,16 @@ export function OptionsSurface({
     credentialForm.current?.reset();
     setConsentChecked(false);
   }, [providerId, modelId]);
-  const ready =
-    configured &&
-    state.test === 'passed' &&
-    state.permission &&
-    state.status?.credentialConfigured;
+  const connectionReady =
+    configured && state.permission && state.status?.credentialConfigured;
+  const canConsent = connectionReady && state.test === 'passed';
   const hasConsent = state.status?.consentGranted === true;
+  const feedback = (section: typeof state.feedbackSection) => (
+    <OptionsFeedback
+      error={section === state.feedbackSection ? state.error : null}
+      notice={section === state.feedbackSection ? state.notice : undefined}
+    />
+  );
   const canEnterKey =
     !state.busy &&
     configured &&
@@ -409,9 +452,16 @@ export function OptionsSurface({
       controller={controller}
       settings={state.settings}
       busy={state.busy}
+      feedback={feedback('preferences')}
     />
   );
   const reset = state.status && resetCopy(state.status);
+  const preferenceLinks = state.settings && (
+    <>
+      <a href="#categories-title">Category rules</a>
+      <a href="#limits-title">Usage limits</a>
+    </>
+  );
   return (
     <Frame demo={environment.mode === 'demo'}>
       {localOnly && (
@@ -423,34 +473,26 @@ export function OptionsSurface({
       )}
       {!localOnly && (
         <p>
-          Connect your provider, choose the posts to hide, and review what
-          leaves your browser. Filtering starts when you enable it.
+          {environment.mode === 'demo'
+            ? 'Try provider setup, category rules, and consent using simulated settings.'
+            : 'Connect your provider, choose the posts to hide, and review what leaves your browser. Filtering starts when you enable it.'}
         </p>
       )}
       {state.loading && <p role="status">Loading settings…</p>}
-      {state.error && (
-        <>
-          <Notice error>{state.error}</Notice>
-          <Button
-            className="ci-secondary"
-            disabled={state.busy}
-            onClick={() => void controller.refresh()}
-          >
-            Reload settings
-          </Button>
-        </>
+      {feedback('settings')}
+      {state.error && state.feedbackSection === 'settings' && (
+        <Button
+          className="ci-secondary"
+          disabled={state.busy}
+          onClick={() => void controller.refresh()}
+        >
+          Reload settings
+        </Button>
       )}
-      <p className="ci-feedback" role="status" aria-live="polite">
-        {state.notice}
-      </p>
       <nav className="ci-settings-nav" aria-label="Settings sections">
-        {state.settings && (
-          <>
-            <a href="#categories-title">Category rules</a>
-            <a href="#limits-title">Usage limits</a>
-          </>
-        )}
+        {localOnly && preferenceLinks}
         <a href="#provider-title">Provider setup</a>
+        {!localOnly && preferenceLinks}
         <a href="#consent-title">Consent</a>
         <a href="#data-title">Data and diagnostics</a>
       </nav>
@@ -461,6 +503,14 @@ export function OptionsSurface({
             {statusHeading(state.status)}
           </h2>
           <p>{statusCopy(state.status)}</p>
+          {state.status.error?.code === 'estimated_cost_limit' &&
+            state.settings && (
+              <p>
+                To allow requests without a cost cap, clear Optional estimated
+                daily cost cap under <a href="#limits-title">Usage limits</a>{' '}
+                and save.
+              </p>
+            )}
           <p>
             {state.status.dailyRequestsUsed} of {state.status.dailyRequestLimit}{' '}
             daily requests used. Cost unavailable in public status.
@@ -480,6 +530,7 @@ export function OptionsSurface({
               Pause filtering
             </Button>
           )}
+          {feedback('activity')}
         </section>
       )}
       {localOnly && preferences}
@@ -553,6 +604,7 @@ export function OptionsSurface({
           >
             Save provider and model
           </Button>
+          {feedback('provider')}
         </form>
         <h3>Allow provider host access</h3>
         <p>
@@ -573,6 +625,7 @@ export function OptionsSurface({
             ? 'Host access granted'
             : 'Grant provider host access'}
         </Button>
+        {feedback('permission')}
         <h3>Enter a session credential</h3>
         <p>
           Your API key stays in extension session storage and authenticates
@@ -620,7 +673,10 @@ export function OptionsSurface({
               : 'No session credential configured.'}
           </p>
         )}
-        <h3>Test with synthetic text</h3>
+        {feedback('credential')}
+        <h3 id="connection-title" tabIndex={-1}>
+          Test with synthetic text
+        </h3>
         <p>
           The packaged synthetic connection test contains no feed text. A real
           provider test may incur a charge and count toward limits.
@@ -638,7 +694,7 @@ export function OptionsSurface({
             ? 'Testing connection…'
             : 'Run synthetic connection test'}
         </Button>
-        <p role="status">
+        <p>
           {state.test === 'passed'
             ? environment.mode === 'demo'
               ? 'UI simulation passed; no live connection tested.'
@@ -647,8 +703,17 @@ export function OptionsSurface({
               ? 'Connection test failed. Review the error and try again.'
               : state.test === 'pending'
                 ? 'Waiting for the connection test.'
-                : 'Connection has not been tested in this settings session.'}
+                : hasConsent && connectionReady
+                  ? 'Run another connection test if you need to troubleshoot.'
+                  : 'Run a successful connection test before recording consent.'}
         </p>
+        {feedback('connection')}
+        {state.test === 'passed' && !hasConsent && state.settings && (
+          <p>
+            <a href="#categories-title">Choose your category rules</a>, then{' '}
+            <a href="#consent-title">review and record consent</a>.
+          </p>
+        )}
       </SetupSection>
       {!localOnly && preferences}
       <SetupSection
@@ -656,13 +721,20 @@ export function OptionsSurface({
         title="Review and consent"
         collapsed={localOnly && state.settings?.consent?.status !== 'granted'}
       >
-        <p>
-          When filtering is enabled,{' '}
-          {recipient?.label ?? 'your chosen provider'} receives visible post
-          text and classification instructions to apply your rules on the
-          desktop LinkedIn home feed. Provider billing and retention policies
-          apply. Clearing extension data only clears this browser.
-        </p>
+        {environment.mode === 'demo' ? (
+          <p>
+            Try the consent step for this simulation. All demo choices reset
+            when you exit the demo.
+          </p>
+        ) : (
+          <p>
+            When filtering is enabled,{' '}
+            {recipient?.label ?? 'your chosen provider'} receives visible post
+            text and classification instructions to apply your rules on the
+            desktop LinkedIn home feed. Provider billing and retention policies
+            apply. Clearing extension data only clears this browser.
+          </p>
+        )}
         {environment.mode === 'connected' && (
           <p>
             Messages, comments and author details are excluded from extraction.
@@ -677,31 +749,27 @@ export function OptionsSurface({
               Read about {recipient.label} data handling
             </a>
           </p>
-        ) : (
+        ) : environment.mode !== 'demo' ? (
           <p>
-            {environment.mode === 'demo'
-              ? 'This simulation has no recipient and retains no data after you exit the demo.'
-              : 'Save your provider to review its data handling and record consent.'}
+            Save your provider to review its data handling and record consent.
           </p>
-        )}
+        ) : null}
         <label className="ci-check">
           <input
             type="checkbox"
             checked={hasConsent || consentChecked}
-            disabled={state.busy || !ready || hasConsent}
+            disabled={state.busy || !canConsent || hasConsent}
             onChange={(event) => setConsentChecked(event.target.checked)}
           />
-          I agree to send rendered post text and classification instructions to{' '}
-          {recipient?.label ?? 'the selected provider'} for category
-          classification and understand possible charges and provider retention.
-          {environment.mode === 'connected' &&
-            ' I want to use these experimental filters.'}
+          {environment.mode === 'demo'
+            ? 'Simulate consent to classify fictional posts. This choice applies only to the demo.'
+            : `I agree to send rendered post text and classification instructions to ${recipient?.label ?? 'the selected provider'} for category classification and understand possible charges and provider retention. I want to use these experimental filters.`}
         </label>
         <div className="ci-actions">
           <Button
             disabled={
               state.busy ||
-              !ready ||
+              !canConsent ||
               !consentChecked ||
               hasConsent ||
               (!recipient?.retentionUrl && environment.mode !== 'demo')
@@ -723,13 +791,27 @@ export function OptionsSurface({
           </Button>
         </div>
         {!localOnly && !state.status?.enabled && (
-          <Button
-            disabled={state.busy || !ready || !hasConsent}
-            onClick={() => void controller.setEnabled(true)}
-          >
-            Enable filtering
-          </Button>
+          <>
+            <Button
+              disabled={
+                state.busy ||
+                !connectionReady ||
+                !hasConsent ||
+                state.test === 'failed'
+              }
+              onClick={() => void controller.setEnabled(true)}
+            >
+              Enable filtering
+            </Button>
+            {hasConsent && state.test === 'failed' && (
+              <p>
+                <a href="#connection-title">Retry the connection test</a> before
+                enabling filtering.
+              </p>
+            )}
+          </>
         )}
+        {feedback('consent')}
         {hasConsent &&
           state.settings &&
           !Object.entries(state.settings.categoryModes).some(
@@ -748,7 +830,9 @@ export function OptionsSurface({
         </p>
       </SetupSection>
       <section aria-labelledby="data-title">
-        <h2 id="data-title">Data and diagnostics</h2>
+        <h2 id="data-title" tabIndex={-1}>
+          Data and diagnostics
+        </h2>
         <p>
           Disconnect removes the selected session credential and disables
           filtering. Global request accounting remains until its normal
@@ -761,6 +845,7 @@ export function OptionsSurface({
         >
           Disconnect provider
         </Button>
+        {feedback('disconnect')}
         <p>
           Clear all data removes local configuration, consent, credentials,
           cache, diagnostics, and usage records, then returns to disabled
@@ -786,6 +871,7 @@ export function OptionsSurface({
         >
           Clear all data
         </Button>
+        {feedback('reset')}
         <h3>Preview sanitized diagnostics</h3>
         <p>
           Local only. Preview includes version, browser, provider/model and
@@ -799,6 +885,7 @@ export function OptionsSurface({
         >
           Preview diagnostics
         </Button>
+        {feedback('data')}
         {state.diagnostics && (
           <label>
             Review before sharing

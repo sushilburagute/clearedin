@@ -78,8 +78,16 @@ describe('built website synthetic demo', () => {
       );
       select('engagement_bait', 'hide');
       expect(body.hidden).toBe(true);
-      bait.querySelector<HTMLButtonElement>('button')!.click();
+      const reveal = bait.querySelector<HTMLButtonElement>('button')!;
+      const reason = bait.querySelector<HTMLElement>('[data-reason]')!;
+      expect(bait.getAttribute('aria-describedby')).toBe(reason.id);
+      expect(reveal.getAttribute('aria-describedby')!.split(' ')).toContain(
+        reason.id,
+      );
+      expect(reason.textContent).toContain('Engagement bait');
+      reveal.click();
       expect(body.hidden).toBe(false);
+      expect(reason.textContent).toContain('Revealed');
       select('product_launch', 'hide');
       const launch = document.querySelector(
         '[data-fixture="technical-launch"] [data-body]',

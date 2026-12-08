@@ -43,10 +43,15 @@ describe('shared light and dark palette', () => {
       new URL('../src/styles.css', import.meta.url),
       'utf8',
     );
+    const palette = readFileSync(
+      new URL('../src/tokens.css', import.meta.url),
+      'utf8',
+    );
     for (const theme of [UI_TOKENS.light, UI_TOKENS.dark]) {
       for (const color of Object.values(theme))
-        expect(css.toLowerCase()).toContain(color.toLowerCase());
+        expect(palette.toLowerCase()).toContain(color.toLowerCase());
     }
+    expect(css).toContain("@import './tokens.css'");
     expect(css).toContain(':focus-visible');
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toMatch(/max-width:\s*100vw/);

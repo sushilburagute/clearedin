@@ -356,14 +356,16 @@ export function checkBoundaries(rootDirectory) {
           continue;
         }
         if (specifier.startsWith('.') || path.isAbsolute(specifier)) {
-          const lexical = path.resolve(path.dirname(file), specifier);
+          // Vite's URL import still reads the underlying file.
+          const sourcePath = specifier.replace(/\?url$/, '');
+          const lexical = path.resolve(path.dirname(file), sourcePath);
           checkTarget(unit, file, lexical, specifier);
           const resolved =
-            ts.resolveModuleName(specifier, file, options, ts.sys)
+            ts.resolveModuleName(sourcePath, file, options, ts.sys)
               .resolvedModule?.resolvedFileName ?? resolveFile(lexical);
           if (resolved) checkTarget(unit, file, real(resolved), specifier);
           else if (
-            !/\.(?:css|svg|png|jpg|jpeg|webp|ico)$/.test(specifier) ||
+            !/\.(?:css|svg|png|jpg|jpeg|webp|ico)$/.test(sourcePath) ||
             !fs.existsSync(lexical)
           )
             report(file, `unresolved internal import ${specifier}`);

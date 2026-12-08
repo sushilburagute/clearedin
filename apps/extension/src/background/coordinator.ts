@@ -167,11 +167,11 @@ export function createClassificationCoordinator(input: {
       pending.delete(owner);
       scheduler.cancel(owner);
     },
-    invalidate() {
+    invalidate(options?: { preserveCache: boolean }) {
       ++epoch;
       for (const admission of pending.values()) admission.abort();
       pending.clear();
-      scheduler.invalidate();
+      scheduler.invalidate(options);
       failures = 0;
       blockedUntil = 0;
     },

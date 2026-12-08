@@ -1,0 +1,13 @@
+{
+  "browser": "161.0.1",
+  "archiveSha256": "b4d25715c74d1f9e9a508be57bf0311ecd4fffc18511c996fb4347d3011b5eaf",
+  "posts": 200,
+  "hiddenBeforeReveal": 10,
+  "hiddenAfterPause": 0,
+  "requests": 11,
+  "unexpectedRequests": 0,
+  "requestsInFlightHighWater": 1,
+  "feedLoads": 1,
+  "permission": "pregranted in disposable test profile",
+  "transport": "loopback only"
+}

@@ -4,6 +4,7 @@ import {
   REMOTE_CATEGORY_IDS,
   matchesProviderConfiguration,
   type BrowserPorts,
+  type ClassificationInput,
   type ClassifierAdapter,
   type Clock,
   type ConsentRecord,
@@ -15,6 +16,11 @@ import {
 } from '@clearedin/contracts';
 import { StorageError, type Storage } from '@clearedin/storage';
 import { createClassificationCoordinator } from './coordinator';
+
+// No shipping model currently has an accepted upper bound for a single request.
+export function estimateRequestCost() {
+  return null;
+}
 
 /** The browser entry point supplies only packaged configurations and adapters. */
 export interface LiveProviders {
@@ -78,10 +84,38 @@ export function createLiveInference(
     return key;
   }
 
-  function reset() {
+  async function callProvider(
+    config: ProviderConfiguration,
+    input: ClassificationInput,
+    signal: AbortSignal,
+  ) {
+    const key = await credential(config.provider);
+    signal.throwIfAborted();
+    try {
+      return await providers.adapter(config.provider).classify(input, {
+        model: config.model,
+        credential: key,
+        signal,
+      });
+    } catch (cause) {
+      // Revocation or reset may have cleared diagnostics while a request settled.
+      if (!signal.aborted) {
+        storage.diagnostics.append({
+          timestamp: clock.now(),
+          code: errorCode(cause),
+          provider: config.provider,
+          model: config.model,
+        });
+      }
+      throw cause;
+    }
+  }
+
+  function reset(options?: { preserveCache: boolean }) {
     for (const controller of subscriptions.values()) controller.abort();
     subscriptions.clear();
-    coordinator?.invalidate();
+    coordinator?.invalidate({ preserveCache: true });
+    if (!options?.preserveCache) storage.cache.clear();
     coordinator = undefined;
     activeProvider = undefined;
     connectionTest?.abort();
@@ -118,14 +152,8 @@ export function createLiveInference(
       },
       attemptId: () => crypto.randomUUID(),
       // A configured monetary cap blocks dispatch until a conservative estimate is available.
-      estimate: () => null,
-      async classify(input, signal) {
-        const key = await credential(config.provider);
-        signal.throwIfAborted();
-        return providers
-          .adapter(config.provider)
-          .classify(input, { model: config.model, credential: key, signal });
-      },
+      estimate: estimateRequestCost,
+      classify: (input, signal) => callProvider(config, input, signal),
     });
     return coordinator;
   }
@@ -160,12 +188,14 @@ export function createLiveInference(
         snapshot.settings.provider,
         snapshot.settings.model,
       );
-      return await coordinatorFor(config).classify(
+      const result = await coordinatorFor(config).classify(
         owner,
         requestId,
         post,
         generation,
       );
+      if (operation.signal.aborted) throw new Error('cancelled');
+      return result;
     } finally {
       if (subscriptions.get(owner) === operation) subscriptions.delete(owner);
     }
@@ -193,12 +223,11 @@ export function createLiveInference(
         expectedGeneration: enablementGeneration,
         dailyRequestLimit: settings.dailyRequestLimit,
         estimatedCostCap: settings.estimatedCostCap,
-        requestCostEstimate: null,
+        requestCostEstimate: estimateRequestCost(),
       });
       if (!reserved.accepted) throw new Error(reserved.error.code);
-      const key = await credential(config.provider);
-      controller.signal.throwIfAborted();
-      const response = await providers.adapter(config.provider).classify(
+      const response = await callProvider(
+        config,
         {
           requestId,
           extraction: 'complete',
@@ -206,7 +235,7 @@ export function createLiveInference(
           promptVersion: config.promptVersion,
           text: 'Our example team is hiring a software engineer to build a database.',
         },
-        { model: config.model, credential: key, signal: controller.signal },
+        controller.signal,
       );
       controller.signal.throwIfAborted();
       const parsed = ClassificationResultSchema.safeParse(response);

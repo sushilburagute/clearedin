@@ -15,7 +15,7 @@ export interface StudioPost {
 }
 export interface StudioProps {
   posts: StudioPost[];
-  image: { src: string; srcSet: string };
+  image: { src: string; srcSet: string; sizes: string };
 }
 
 const modes = [
@@ -42,6 +42,7 @@ export function Studio({ posts, image }: StudioProps) {
         data-category={p.category}
         data-policy={JSON.stringify(p.policy)}
         aria-labelledby={'byline-' + p.id}
+        aria-describedby={initial.hidden ? 'reason-' + p.id : undefined}
         className={
           'post panel tone-' + p.icon + (initial.hidden ? ' collapsed' : '')
         }
@@ -49,14 +50,16 @@ export function Studio({ posts, image }: StudioProps) {
         <div className="hidden-row" hidden={!initial.hidden}>
           <span className="hidden-reason">
             <Icon name="hide" size={18} />
-            <span data-reason>{initial.message}</span>
+            <span id={'reason-' + p.id} data-reason>
+              {initial.message}
+            </span>
           </span>
           <button
             type="button"
             className="link"
             data-reveal
             disabled
-            aria-describedby={'byline-' + p.id}
+            aria-describedby={`byline-${p.id} reason-${p.id}`}
           >
             Show post
           </button>
@@ -93,12 +96,13 @@ export function Studio({ posts, image }: StudioProps) {
               <img
                 src={image.src}
                 srcSet={image.srcSet}
-                sizes="(max-width: 700px) 60vw, 410px"
+                sizes={image.sizes}
                 alt=""
                 width="960"
                 height="641"
                 loading="eager"
                 decoding="async"
+                fetchPriority="low"
               />
               <div>
                 <span>Open role</span>
@@ -194,6 +198,9 @@ export function Studio({ posts, image }: StudioProps) {
               Explore all 12 categories
             </a>
           </details>
+          <a className="text-action feed-shortcut" href="#studio">
+            View sample feed
+          </a>
         </div>
         <div className="sample-stream">
           <div className="feed-line">

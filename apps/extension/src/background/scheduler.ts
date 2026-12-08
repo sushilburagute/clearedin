@@ -179,12 +179,12 @@ export function createScheduler(input: {
       return result;
     },
     cancel,
-    invalidate() {
+    invalidate({ preserveCache = false } = {}) {
       // Detach the entire queue before finishing so no queued request dispatches.
       const pending = [...jobs.values()];
       jobs.clear();
       for (const job of pending) finish(job, null, new Error('cancelled'));
-      input.cache.clear();
+      if (!preserveCache) input.cache.clear();
     },
     size: () => ({
       active,

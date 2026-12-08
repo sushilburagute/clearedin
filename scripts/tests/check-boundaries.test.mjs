@@ -91,6 +91,23 @@ test('rejects relative path escapes even when they are unresolved', (t) => {
   assert.match(issues, /unresolved internal import/);
 });
 
+test('resolves local Vite asset URLs and checks their workspace boundaries', (t) => {
+  const f = fixture(t);
+  f.write('apps/website/src/site.css', ':root {}');
+  f.write('packages/storage/src/internal.css', ':root {}');
+  f.write(
+    'apps/website/src/index.ts',
+    "import './site.css?url'; import './missing.css?url'; import '../../../packages/storage/src/internal.css?url';",
+  );
+  const issues = f.check();
+  assert.equal(issues.length, 2);
+  assert.match(
+    issues.join('\n'),
+    /unresolved internal import \.\/missing\.css\?url/,
+  );
+  assert.match(issues.join('\n'), /website must not depend on storage/);
+});
+
 test('checks inherited tsconfig aliases and all fallback destinations', (t) => {
   const f = fixture(t);
   f.write('tsconfig.base.json', {

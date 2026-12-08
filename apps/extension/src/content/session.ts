@@ -54,9 +54,13 @@ export function createContentSession(input: {
     entry.requestId = null;
   }
 
-  function restore() {
+  function clearPosts() {
     for (const entry of posts.values()) cancel(entry);
     posts.clear();
+  }
+
+  function restore() {
+    clearPosts();
     input.adapter.restoreAll();
   }
 
@@ -142,7 +146,8 @@ export function createContentSession(input: {
     },
     onHealthChanged(value) {
       healthy = value;
-      if (!value) restore();
+      // The adapter restores the DOM itself and can restart after a burst.
+      if (!value) clearPosts();
     },
     onReveal(identity) {
       const entry = posts.get(identityKey(identity));

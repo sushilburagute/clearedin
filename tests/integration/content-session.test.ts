@@ -89,11 +89,15 @@ async function harness(
     );
   const original = root.innerHTML;
   let intersect: IntersectionObserverCallback | undefined;
+  let mutate: MutationCallback | undefined;
   const adapter = createLinkedInAdapter({
     url: () => new URL('https://www.linkedin.com/feed/'),
     digest: async (text) => createHash('sha256').update(text).digest('hex'),
     observers: {
-      mutation: () => ({ observe() {}, disconnect() {} }),
+      mutation(callback) {
+        mutate = callback;
+        return { observe() {}, disconnect() {} };
+      },
       intersection(callback) {
         intersect = callback;
         return { observe() {}, unobserve() {}, disconnect() {} };
@@ -206,11 +210,13 @@ async function harness(
     },
     requests,
     original,
-    intersect: () =>
+    mutate: (records: Partial<MutationRecord>[]) =>
+      mutate?.(records as MutationRecord[], {} as MutationObserver),
+    intersect: (target: Element = post) =>
       intersect?.(
         [
           {
-            target: post,
+            target,
             isIntersecting: true,
           } as unknown as IntersectionObserverEntry,
         ],
@@ -232,6 +238,88 @@ async function harness(
 }
 
 describe('real DOM adapter + content session + synthetic classifier + policy', () => {
+  it('recovers on the same feed after unrelated mutations and a large legitimate append', async () => {
+    const h = await harness();
+    const first = h.root.querySelector('article')!;
+    expect(first.hasAttribute('hidden')).toBe(true);
+    const unrelated = h.root.ownerDocument.createElement('aside');
+    h.root.append(unrelated);
+    h.mutate(
+      Array.from({ length: 120 }, (_, index) => {
+        const target = unrelated.appendChild(
+          h.root.ownerDocument.createElement('span'),
+        );
+        target.id = `unrelated-${index}`;
+        return { type: 'attributes', target, attributeName: 'id' };
+      }),
+    );
+    expect(first.hasAttribute('hidden')).toBe(false);
+    const classifyCalls = () =>
+      h.requests.filter((type) => type === 'CLASSIFY_POST').length;
+    expect(classifyCalls()).toBe(1);
+
+    const additions = Array.from({ length: 140 }, (_, i) => {
+      const post = h.root.ownerDocument.createElement('article');
+      post.classList.add('feed-shared-update-v2');
+      post.setAttribute('data-urn', `urn:li:activity:${i + 1000}`);
+      const body = h.root.ownerDocument.createElement('div');
+      body.classList.add('update-components-text');
+      body.textContent = `Synthetic feed post ${i}`;
+      post.append(body);
+      return post;
+    });
+    h.root.append(...additions);
+    h.mutate([
+      {
+        type: 'childList',
+        target: h.root,
+        addedNodes: additions as unknown as NodeList,
+        removedNodes: [] as unknown as NodeList,
+      },
+    ]);
+    const latest = additions.at(-1)!;
+    h.intersect(latest);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(classifyCalls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(800);
+    h.intersect(latest);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(classifyCalls()).toBe(2);
+    expect(latest.hasAttribute('hidden')).toBe(true);
+    expect(h.watch).toHaveBeenCalledTimes(1);
+    h.session.dispose();
+  });
+  it.each(['pause', 'withdraw consent'])(
+    'does not resume recovery or apply a late result after %s',
+    async (action) => {
+      const h = await harness({ deferred: true });
+      const post = h.root.querySelector('article')!;
+      h.mutate(
+        Array.from({ length: 101 }, () => ({
+          type: 'attributes',
+          target: h.root,
+          attributeName: 'class',
+        })),
+      );
+      expect(h.requests).toEqual([
+        'GET_PUBLIC_STATUS',
+        'CLASSIFY_POST',
+        'CANCEL_SUBSCRIPTION',
+      ]);
+      if (action === 'pause') h.pause();
+      else h.update({ consentGranted: false, enablementGeneration: 2 });
+      h.deliver();
+      await vi.advanceTimersByTimeAsync(1100);
+      h.intersect(post);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(post.hasAttribute('hidden')).toBe(false);
+      expect(
+        h.requests.filter((type) => type === 'CLASSIFY_POST'),
+      ).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+      h.session.dispose();
+    },
+  );
   it('rediscovers posts after resume and keeps revealed posts visible', async () => {
     const h = await harness();
     h.pause();

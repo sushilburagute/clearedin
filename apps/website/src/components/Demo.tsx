@@ -115,9 +115,14 @@ export function Demo({
           </div>
         </section>
         <section aria-labelledby="demo-feed" className="full-feed">
-          <h2 id="demo-feed" tabIndex={-1}>
-            Sample feed
-          </h2>
+          <div className="feed-line">
+            <h2 id="demo-feed" tabIndex={-1}>
+              Sample feed
+            </h2>
+            <a className="feed-shortcut" href="#demo-rules">
+              Back to category rules
+            </a>
+          </div>
           <p className="section-intro">
             These posts have fixed labels. The development extension uses your
             provider to classify live posts and skips recognized sponsored
@@ -133,6 +138,7 @@ export function Demo({
               data-sponsored={post.id === 'sponsored' ? '' : undefined}
               data-policy={JSON.stringify(policies.get(post.id))}
               aria-labelledby={'title-' + post.id}
+              aria-describedby={'reason-' + post.id}
             >
               <div className="post-top">
                 <span className="post-avatar">
@@ -141,12 +147,14 @@ export function Demo({
                 <h3 id={'title-' + post.id}>{post.title}</h3>
               </div>
               <p data-body>{post.body}</p>
-              <span data-reason>Visible</span>
+              <span id={'reason-' + post.id} data-reason>
+                Visible
+              </span>
               <button
                 className="link"
                 type="button"
                 data-reveal
-                aria-describedby={'title-' + post.id}
+                aria-describedby={`title-${post.id} reason-${post.id}`}
                 hidden
               >
                 Show this post

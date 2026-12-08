@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  CategoryIdSchema,
+  CategoryModeSchema,
   CategoryModesSchema,
   CurrencySchema,
   ModelIdSchema,
@@ -39,6 +41,12 @@ export const PreferencesSchema = z.strictObject({
   estimatedCostCap: EstimatedCostCapSchema.nullable(),
   // English is the only evaluated target in v1; adding languages is a schema change.
   languages: z.array(z.literal('en')).length(1),
+});
+
+export const PreferencesPatchSchema = PreferencesSchema.partial().extend({
+  categoryModes: z
+    .partialRecord(CategoryIdSchema, CategoryModeSchema)
+    .optional(),
 });
 
 export const SettingsSchema = z
@@ -84,7 +92,24 @@ export type ConsentRecord = z.infer<typeof ConsentRecordSchema>;
 export type MoneyAmount = z.infer<typeof MoneyAmountSchema>;
 export type EstimatedCostCap = z.infer<typeof EstimatedCostCapSchema>;
 export type Preferences = z.infer<typeof PreferencesSchema>;
+export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
+
+export function applyPreferencesPatch(
+  settings: Settings,
+  patch: PreferencesPatch,
+): Settings {
+  return {
+    ...settings,
+    categoryModes: { ...settings.categoryModes, ...patch.categoryModes },
+    dailyRequestLimit: patch.dailyRequestLimit ?? settings.dailyRequestLimit,
+    estimatedCostCap:
+      patch.estimatedCostCap === undefined
+        ? settings.estimatedCostCap
+        : patch.estimatedCostCap,
+    languages: patch.languages ?? settings.languages,
+  };
+}
 
 export function createDefaultSettings(): Settings {
   return {

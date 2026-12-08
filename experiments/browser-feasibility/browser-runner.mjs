@@ -1,6 +1,7 @@
 // Dependency-free test drivers for isolated profiles, never the user's profile.
 import { spawn } from 'node:child_process';
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import {
   mkdir,
   mkdtemp,
@@ -17,10 +18,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startFixtureServer } from './serve.mjs';
 import { checkSettings } from './settings-check.mjs';
 import { prepareUpgrade } from './upgrade-fixture.mjs';
+import {
+  startSoakFixture,
+  runSoakBaseline,
+  runFeedSoak,
+} from './feed-soak.mjs';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const family = process.argv[2];
 const upgradeCheck = process.argv.includes('--upgrade');
+const soak = process.argv.includes('--soak');
+const soakMinutes = Number(process.env.CLEAREDIN_SOAK_MINUTES ?? 30);
+if (soak && family !== 'chrome')
+  throw new Error('The feed soak uses Chrome CDP');
 const settingsCheck = upgradeCheck || process.argv.includes('--settings');
 if (!['chrome', 'firefox'].includes(family))
   throw new Error('Specify chrome or firefox');
@@ -32,7 +42,7 @@ const binary =
 const profile = await mkdtemp(resolve(tmpdir(), `clearedin-probe-${family}-`));
 const outputDirectory = resolve(
   directory,
-  settingsCheck ? '../../apps/extension/.output' : '.output',
+  settingsCheck || soak ? '../../apps/extension/.output' : '.output',
 );
 const output = resolve(outputDirectory, `${family}-mv3`);
 const results = {
@@ -42,7 +52,12 @@ const results = {
   checks: [],
   pending: [],
 };
+const resultsDirectory = resolve(directory, 'results');
+const reportStem = soak
+  ? `chrome-soak${soakMinutes >= 30 && soakMinutes <= 60 ? '' : '-short'}-${results.timestamp.replace(/[:.]/g, '-')}-${process.pid}`
+  : `${family}${upgradeCheck ? '-upgrade' : settingsCheck ? '-settings' : ''}`;
 let upgrade;
+let soakFixture;
 function check(name, passed, detail) {
   results.checks.push({
     name,
@@ -87,15 +102,32 @@ async function cdp(url) {
   });
   let sequence = 0;
   const pending = new Map();
+  const listeners = new Map();
   socket.onmessage = ({ data }) => {
     const response = JSON.parse(data);
-    if (!response.id) return;
+    if (!response.id) {
+      listeners.get(response.method)?.(response.params);
+      return;
+    }
     const request = pending.get(response.id);
     pending.delete(response.id);
     if (response.error) request?.reject(new Error(response.error.message));
     else request?.resolve(response.result);
   };
   return {
+    event(method) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          listeners.delete(method);
+          reject(new Error(`CDP event timeout: ${method}`));
+        }, 15000);
+        listeners.set(method, (params) => {
+          clearTimeout(timer);
+          listeners.delete(method);
+          resolve(params);
+        });
+      });
+    },
     send(method, params = {}, sessionId) {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
@@ -139,6 +171,7 @@ async function chrome() {
       '--enable-unsafe-extension-debugging',
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
+      ...(soakFixture?.flags ?? []),
       'about:blank',
     ]);
     const port = await until(async () => {
@@ -161,6 +194,7 @@ async function chrome() {
     });
     return {
       send: (method, params) => client.send(method, params, sessionId),
+      activate: () => client.send('Target.activateTarget', { targetId }),
       async evaluate(expression) {
         const result = await client.send(
           'Runtime.evaluate',
@@ -173,6 +207,56 @@ async function chrome() {
       },
       close: () => client.send('Target.closeTarget', { targetId }),
     };
+  }
+  async function trace(name, workload) {
+    await client.send('Tracing.start', {
+      transferMode: 'ReturnAsStream',
+      traceConfig: {
+        includedCategories: [
+          'devtools.timeline',
+          'disabled-by-default-devtools.timeline',
+          'disabled-by-default-devtools.timeline.stack',
+        ],
+      },
+    });
+    const outcome = await Promise.allSettled([workload()]);
+    const [complete] = await Promise.all([
+      client.event('Tracing.tracingComplete'),
+      client.send('Tracing.end'),
+    ]);
+    try {
+      const chunks = [];
+      let bytes = 0;
+      while (true) {
+        const chunk = await client.send('IO.read', {
+          handle: complete.stream,
+          size: 1024 * 1024,
+        });
+        const data = Buffer.from(
+          chunk.data,
+          chunk.base64Encoded ? 'base64' : 'utf8',
+        );
+        bytes += data.length;
+        if (bytes > 16 * 1024 * 1024)
+          throw new Error(`Matched ${name} trace exceeded 16 MiB`);
+        chunks.push(data);
+        if (chunk.eof) break;
+      }
+      const data = Buffer.concat(chunks);
+      const artifact = `${reportStem}-${name}-trace.json`;
+      await writeFile(resolve(resultsDirectory, artifact), data);
+      if (outcome[0].status === 'rejected') throw outcome[0].reason;
+      return {
+        ...outcome[0].value,
+        trace: {
+          artifact,
+          bytes,
+          sha256: createHash('sha256').update(data).digest('hex'),
+        },
+      };
+    } finally {
+      await client.send('IO.close', { handle: complete.stream });
+    }
   }
   async function stop() {
     try {
@@ -188,11 +272,27 @@ async function chrome() {
   }
   try {
     await start();
+    const baseline =
+      soak &&
+      (await runSoakBaseline({ page, until, fixture: soakFixture, trace }));
     const loaded = await client.send('Extensions.loadUnpacked', {
-      path: upgrade?.unpacked ?? output,
+      path: soakFixture?.unpacked ?? upgrade?.unpacked ?? output,
     });
     const id = loaded.id;
     check('packaged WXT extension loaded', Boolean(id));
+    if (soak) {
+      results.soak = await runFeedSoak({
+        id,
+        page,
+        until,
+        fixture: soakFixture,
+        minutes: soakMinutes,
+        baseline,
+        trace,
+        routeSmoke: process.argv.includes('--route-smoke'),
+      });
+      return;
+    }
     if (settingsCheck) {
       let tab;
       await checkSettings(
@@ -699,28 +799,39 @@ try {
     results.upgrade = upgrade.evidence;
     delete results.profile;
   }
-  if (!settingsCheck) server = await startFixtureServer();
+  if (soak) {
+    if (!Number.isFinite(soakMinutes) || soakMinutes <= 0 || soakMinutes > 60)
+      throw new Error('Soak duration must be in (0, 60] minutes');
+    await mkdir(resultsDirectory, { recursive: true });
+    const archives = (await readdir(outputDirectory)).filter((name) =>
+      name.endsWith('-chrome.zip'),
+    );
+    if (archives.length !== 1)
+      throw new Error('Build one Chrome ZIP before the feed soak');
+    delete results.profile;
+    soakFixture = await startSoakFixture(
+      profile,
+      resolve(outputDirectory, archives[0]),
+    );
+  } else if (!settingsCheck) server = await startFixtureServer();
   await (family === 'chrome' ? chrome() : firefox());
-  if (!settingsCheck)
+  if (!settingsCheck && !soak)
     results.pending.push(
       'Optional host request prompt: grant, denial, and revocation require interactive checking. Only initial absence was automated.',
     );
 } catch (error) {
   results.error = error.message;
+  if (soakFixture) results.sourceZipSha256 = soakFixture.sourceZipSha256;
   console.error(error.message);
   process.exitCode = 1;
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
-  await mkdir(resolve(directory, 'results'), { recursive: true });
-  await writeFile(
-    resolve(
-      directory,
-      'results',
-      `${family}${upgradeCheck ? '-upgrade' : settingsCheck ? '-settings' : ''}.json`,
-    ),
-    JSON.stringify(results, null, 2) + '\n',
-  );
-  if (upgradeCheck)
+  if (soakFixture) await soakFixture.close();
+  await mkdir(resultsDirectory, { recursive: true });
+  const reportPath = resolve(resultsDirectory, `${reportStem}.json`);
+  await writeFile(reportPath, JSON.stringify(results, null, 2) + '\n');
+  if (soak) console.log(`Soak report: ${reportPath}`);
+  if (upgradeCheck || soak)
     await rm(profile, { recursive: true, force: true, maxRetries: 3 });
   if (results.checks.some((item) => !item.passed)) process.exitCode = 1;
   else if (!process.exitCode && results.pending.length) process.exitCode = 2;

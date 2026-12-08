@@ -1,4 +1,6 @@
 import {
+  applyPreferencesPatch,
+  ProviderCredentialSchema,
   ReplyMessageSchema,
   RequestIdSchema,
   type AuthorizedRequest,
@@ -16,6 +18,7 @@ import { authorizeRequest } from '../messaging/authorization';
 import {
   createLiveInference,
   errorCode,
+  estimateRequestCost,
   type LiveProviders,
 } from './live-inference';
 
@@ -94,6 +97,17 @@ export function createBroker(input: {
             state: 'needs_setup',
             error: { code: 'consent_required', retryable: false },
           };
+        if (
+          settings.enabled &&
+          settings.estimatedCostCap &&
+          estimateRequestCost() === null
+        ) {
+          return {
+            ...status,
+            state: 'limited',
+            error: { code: 'estimated_cost_limit', retryable: false },
+          };
+        }
       }
       return status;
     } catch (cause) {
@@ -110,6 +124,7 @@ export function createBroker(input: {
     requestId: string,
     snapshot: SettingsSnapshot,
     restore?: RestoreReason,
+    preferencesChanged = false,
   ) {
     const base = { protocolVersion: 1 as const, requestId };
     if (restore)
@@ -123,7 +138,12 @@ export function createBroker(input: {
         .catch(() => undefined);
     await publicStatus()
       .then((status) =>
-        input.browser.broadcast({ ...base, type: 'STATUS_CHANGED', status }),
+        input.browser.broadcast({
+          ...base,
+          type: 'STATUS_CHANGED',
+          status,
+          ...(preferencesChanged && { preferencesChanged: true }),
+        }),
       )
       .catch(() => undefined);
   }
@@ -175,6 +195,8 @@ export function createBroker(input: {
         if (!live) throw new Error('unsupported_provider');
         if (settings.provider !== request.provider)
           throw new Error('unsupported_provider');
+        if (!ProviderCredentialSchema.safeParse(request.credential).success)
+          throw new Error('invalid_credential');
         live.configuration(request.provider, settings.model);
         if (!(await input.browser.hasProviderPermission(request.provider)))
           throw new Error('permission_denied');
@@ -199,12 +221,13 @@ export function createBroker(input: {
       case 'SET_PREFERENCES':
         snapshot = await storage.settings.write(
           {
-            ...settings,
-            ...request.preferences,
+            ...applyPreferencesPatch(settings, request.preferences),
             enabled: !!live && settings.enabled,
           },
           generation,
         );
+        if (snapshot.enablementGeneration !== generation)
+          live?.reset({ preserveCache: true });
         if (!live) restore = 'paused';
         break;
       case 'SET_CONSENT': {
@@ -240,7 +263,12 @@ export function createBroker(input: {
         }
         break;
     }
-    await broadcast(request.requestId, snapshot, restore);
+    await broadcast(
+      request.requestId,
+      snapshot,
+      restore,
+      request.type === 'SET_PREFERENCES',
+    );
     return snapshot;
   }
 

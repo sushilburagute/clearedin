@@ -1,6 +1,7 @@
 import {
   ClassificationInputSchema,
   ClassificationResultSchema,
+  ProviderCredentialSchema,
   REMOTE_CATEGORY_IDS,
   type ClassifierAdapter,
   type ErrorCode,
@@ -155,8 +156,8 @@ export function createAnthropicAdapter(
       if (context.signal.aborted) return fail('cancelled');
       if (context.model !== ANTHROPIC_CAPABILITIES.model)
         return fail('unsupported_model');
-      if (!context.credential) return fail('credential_required');
-      if (context.credential.length > 4096 || /[\r\n]/.test(context.credential))
+      if (!context.credential.trim()) return fail('credential_required');
+      if (!ProviderCredentialSchema.safeParse(context.credential).success)
         return fail('invalid_credential');
       const parsed = ClassificationInputSchema.safeParse(rawInput);
       if (!parsed.success) return fail('invalid_request');

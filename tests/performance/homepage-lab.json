@@ -1,0 +1,282 @@
+{
+  "baselineCommit": "a1ec39d",
+  "candidateCodeCommit": "d83899c",
+  "browser": "158.0.8127.108",
+  "network": {
+    "latencyMs": 150,
+    "downloadBytesPerSecond": 200000,
+    "uploadBytesPerSecond": 93750
+  },
+  "cpuSlowdown": 4,
+  "transport": "Loopback HTTP, uncompressed static production builds. Fresh contexts, disabled cache. Two synthetic extension soaks shared this Windows host.",
+  "indexSha256": {
+    "before": "64a23e53e823cc39d3522dfdf0cafbab3002da7a2e8e10ffd1e7a3eef7c5ac72",
+    "after": "6c314662027071e560d647393075d915f094eb169c4342bbcbdff55bca65afab"
+  },
+  "samples": [
+    {
+      "trial": 1,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "before",
+      "lcp": {
+        "ms": 940,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1a8aUJ.webp",
+          "bodyBytes": 43230
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "after",
+      "lcp": {
+        "ms": 812,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_ZXNBOB.webp",
+          "bodyBytes": 22240
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "before",
+      "lcp": {
+        "ms": 920,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_1B15GB.webp",
+          "bodyBytes": 24114
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "after",
+      "lcp": {
+        "ms": 968,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1hqD1N.webp",
+          "bodyBytes": 12690
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "after",
+      "lcp": {
+        "ms": 808,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_ZXNBOB.webp",
+          "bodyBytes": 22240
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "before",
+      "lcp": {
+        "ms": 824,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1a8aUJ.webp",
+          "bodyBytes": 43230
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "after",
+      "lcp": {
+        "ms": 864,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1hqD1N.webp",
+          "bodyBytes": 12690
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "before",
+      "lcp": {
+        "ms": 892,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_1B15GB.webp",
+          "bodyBytes": 24114
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "before",
+      "lcp": {
+        "ms": 860,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1a8aUJ.webp",
+          "bodyBytes": 43230
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "device": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "build": "after",
+      "lcp": {
+        "ms": 780,
+        "tag": "H1"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_ZXNBOB.webp",
+          "bodyBytes": 22240
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "before",
+      "lcp": {
+        "ms": 888,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/Icon.szp1hVLr.css",
+          "bodyBytes": 18679
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_1B15GB.webp",
+          "bodyBytes": 24114
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "device": "desktop",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "build": "after",
+      "lcp": {
+        "ms": 804,
+        "tag": "IMG"
+      },
+      "resources": [
+        {
+          "file": "/_astro/site.BPcd8wpg.css",
+          "bodyBytes": 15258
+        },
+        {
+          "file": "/_astro/studio.BiZCSJo0_Z1hqD1N.webp",
+          "bodyBytes": 12690
+        }
+      ]
+    }
+  ]
+}

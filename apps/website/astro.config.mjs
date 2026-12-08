@@ -5,6 +5,7 @@ const site = new URL('https://clearedin.sush.dev');
 export default defineConfig({
   site: site.href,
   output: 'static',
+  trailingSlash: 'always',
   integrations: [
     {
       name: 'public-crawl-files',

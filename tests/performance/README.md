@@ -1,6 +1,6 @@
 # Packaged performance and reliability protocol
 
-A short installed Firefox measurement is recorded below. The full browser matrix, live provider latency, long-running memory and reference-hardware acceptance remain open.
+The measurements below use packaged desktop browsers and local synthetic data. Live provider latency, the full browser matrix, memory-retention analysis and reference-hardware acceptance remain open.
 
 Use a 200-post synthetic feed. Record source/package checksums, CPU/RAM/OS, browser, adapter/model, taxonomy/prompt/threshold versions and network conditions. Pending posts must stay visible.
 
@@ -11,6 +11,24 @@ Run a 30-minute synthetic scroll with recycled and removed nodes. Capture a main
 Run controlled network assertions before consent, during filtering, after withdrawal, on route exit and after restart; verify zero disallowed requests. Race multiple tabs against the daily limit and suspend/restart the worker after reservation but before response. Confirm reservations survive and uncertain attempts remain accounted. Pause, clear data and recycle nodes while callbacks are delayed; no stale callback may hide a post.
 
 Every result needs expected/actual values, sample size, environment, repro, severity and owning component. Missing matrix cells stay pending.
+
+## Packaged Chrome soak
+
+From the root, run `pnpm package:chrome`, then `node experiments/browser-feasibility/browser-runner.mjs chrome --soak`. The runner unpacks the sole Chrome ZIP into a disposable profile, records its SHA-256 and confines both the feed and the fake TypeSafe provider to one local HTTPS fixture. The 30-minute timer starts after warm-up. Set `CLEAREDIN_SOAK_MINUTES=0.05` for a three-second preflight. Add `--route-smoke` to test entering `/feed/` from a `/jobs/` document and classifying a fresh post after a normal reload. This check also inserts 120 unrelated nodes in one child-list mutation, appends a fresh post, and verifies its provider request, hide and Show behavior. A second fresh post must hide and then return when paused. After Pause, the fixture must contain 200 visible posts, including all 20 sponsored posts, with no extension-owned nodes left.
+
+Reports and the two Chrome traces are under `experiments/browser-feasibility/results/`. Full runs use `chrome-soak-<UTC>-<pid>` and preflights use `chrome-soak-short-<UTC>-<pid>`. The traces capture matched 120-frame scrolls over the same feed and viewport before installation and during filtering. Review those traces for main-thread attribution. The sustained run also records page-level long tasks, fresh classification and restoration at five checkpoints, and garbage-collected feed-target heap, DOM and listener counts before, during and after filtering. The final checkpoint must receive its own synthetic provider reply and be restored by Pause. Fresh post and restore timings include harness polling and message round trips.
+
+The fixture reports concurrent HTTP requests at the provider boundary. Internal scheduler and classification-cache high-water marks, retained-object attribution and live provider timing require separate measurements. Retain the report with its trace files for reproduction.
+
+### December 8, 2026 — Chrome 158 on Windows
+
+The [packaged run](../../experiments/browser-feasibility/evidence/chrome-feed-soak.json) completed 3,508 recycling/removal cycles in 1,800.354 seconds. The fixture recorded 2,992 synthetic provider requests, a maximum of two in flight and zero unexpected requests. Each of the five timed probes reached the provider exactly once. Classification and hide took 115, 329, 543, 657 and 1,306 ms. Show restored the first four probes in 3–5 ms. The final Pause restored all 200 posts in 285 ms, within the 500 ms cross-tab target. This single pause exceeded 100 ms and cannot establish a p95.
+
+Both 120-frame traces had a 6.2 ms p95 frame interval. Across the captured renderer main threads, the longest task was 0.896 ms before installation and 9.213 ms while filtering. The page reported zero long tasks during sustained filtering. After Pause, the listener count returned to six, the installed-but-disabled baseline. The garbage-collected JavaScript heap was 2,199,408 bytes after Pause versus 1,439,640 before enabling. The report includes the DOM counts and heap sizes, browser/package identity and SHA-256 of each local trace.
+
+At the end of the run, entering the feed from Jobs and reloading took 4,249 ms to classify a fresh post. A second fresh post after the 120-node burst took 6,737 ms. Both exceeded the 2 s classification target and stayed within the 10 s deadline. All 20 sponsored posts remained visible and Pause removed every extension-owned node. These measurements used a 100,000-request test limit to exercise sustained traffic, compared with the default daily limit of 200.
+
+Six additional disposable Chrome profiles compared the same ZIP with 150 or 3,000 synthetic requests already in its usage history. At 150 entries the median time from insertion to hide was 314 ms after a reload and 1,325 ms after a burst. At 3,000 entries it was 2,362 ms and 3,665 ms respectively. Each burst had nine competing fixture requests ahead of the measured post. Most of the extra delay occurred before the local provider received that post. The timing includes feed discovery, scheduling and budget accounting. [Six runs and measurement method](../../experiments/browser-feasibility/evidence/chrome-history-timings.json)
 
 ## November 21, 2026 — installed Firefox on a synthetic home feed
 
@@ -23,7 +41,7 @@ The 200-card run exposed a discovery bug when more cards arrived than the pendin
 | Reveal button handler through visible layout            |      20 |    2 ms |    4 ms |    4 ms |
 | Pause from settings through restoration in the feed tab |      20 |   34 ms |   64 ms |  104 ms |
 
-The pause and reveal p95 values met the 100 ms target on this host. One pause took 104 ms. The frame samples describe one short headless scroll. A main-thread trace, a 30-minute scroll with node recycling, heap retention, live API timing and routine measurements on Chrome are still due.
+The pause and reveal p95 values met the 100 ms target on this host. One pause took 104 ms. The Firefox frame samples describe one short headless scroll. A sustained Firefox run, heap-retention analysis and live API timing remain open.
 
 **Environment.** Temporary installation in headless Firefox 160.0.1, Windows 10.0.26300, Intel Core i7-13650HX, 23.7 GiB RAM, 1366 × 683 CSS pixels at DPR 1. Built with Node 24.22.3. Firefox ZIP SHA-256 was `201b970fbe7dbe354c655a1daca2f107dcfe2f55bddee7cc70cee088e1e6894f`. The TypeSafe adapter used `jev-1.14.0` with local deterministic responses and the preview thresholds. The timing run sent 244 synthetic requests across initial filtering and repeated pause/resume, representing 168 distinct organic texts. No sponsored text reached the fixture.
 

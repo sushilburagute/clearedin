@@ -1,7 +1,8 @@
 import {
   BroadcastMessageSchema,
+  CATEGORY_IDS,
   DiagnosticExportSchema,
-  PreferencesSchema,
+  PreferencesPatchSchema,
   ReplyMessageSchema,
   type OptionsClient,
   type OptionsRequest,
@@ -11,7 +12,7 @@ import {
   type Settings,
   type DiagnosticExport,
   type ProviderId,
-  type Preferences,
+  type PreferencesPatch,
   type PublicError,
   type ErrorCode,
   type ConsentRecord,
@@ -49,7 +50,7 @@ export const ERROR_COPY: Record<ErrorCode, string> = {
   daily_limit:
     'The daily request limit was reached. Posts stay visible until the limit resets.',
   estimated_cost_limit:
-    'The estimated cost cap was reached or cost is unavailable. Posts stay visible.',
+    'The estimated cost cap is blocking requests because the cap was reached or a reliable estimate is unavailable.',
   queue_full: 'The request queue is full. Posts stay visible.',
   timeout:
     'The connection timed out. Posts stay visible. Try the synthetic test again.',
@@ -76,6 +77,23 @@ export interface UiSnapshot {
   permission: boolean;
   diagnostics: DiagnosticExport | null;
   dataRevision: number;
+}
+
+type OptionsSection =
+  | 'settings'
+  | 'activity'
+  | 'provider'
+  | 'permission'
+  | 'credential'
+  | 'connection'
+  | 'preferences'
+  | 'consent'
+  | 'disconnect'
+  | 'reset'
+  | 'data';
+
+function initialOptions(): UiSnapshot & { feedbackSection: OptionsSection } {
+  return { ...initial(), feedbackSection: 'settings' };
 }
 
 function initial(): UiSnapshot {
@@ -134,7 +152,7 @@ export function createOptionsController(
   client: OptionsClient,
   environment: UiEnvironment,
 ) {
-  let state = initial();
+  let state = initialOptions();
   const listeners = new Set<() => void>();
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
@@ -142,7 +160,7 @@ export function createOptionsController(
   let statusRevision = 0;
   let operationEpoch = 0;
   let refreshAfterOperation = false;
-  const publish = (change: Partial<UiSnapshot>) => {
+  const publish = (change: Partial<typeof state>) => {
     if (disposed) return;
     state = { ...state, ...change };
     listeners.forEach((listener) => listener());
@@ -181,9 +199,13 @@ export function createOptionsController(
         permission,
       });
   }
-  async function run(action: () => Promise<void>, notice: string) {
+  async function run(
+    action: () => Promise<void>,
+    notice: string,
+    feedbackSection: OptionsSection = 'settings',
+  ) {
     if (state.busy || disposed) return false;
-    publish({ busy: true, error: null, notice: '' });
+    publish({ busy: true, error: null, notice: '', feedbackSection });
     try {
       await action();
       publish({ notice });
@@ -240,12 +262,17 @@ export function createOptionsController(
                 status.error?.code === 'invalid_credential' ||
                 status.error?.code === 'permission_denied');
             publish({ status });
-            // Progress/usage broadcasts must not invalidate a connection test or
-            // reload the settings form while the user is editing it.
+            // A cap-only edit can leave public status unchanged. Other status
+            // notifications only need a reload when saved settings changed.
             if (
               previous &&
               !invalidateTest &&
-              previous.enablementGeneration === incomingGeneration
+              !message.preferencesChanged &&
+              previous.enablementGeneration === incomingGeneration &&
+              previous.dailyRequestLimit === status.dailyRequestLimit &&
+              CATEGORY_IDS.every(
+                (id) => previous.categoryModes[id] === status.categoryModes[id],
+              )
             )
               return;
           } else {
@@ -287,7 +314,8 @@ export function createOptionsController(
       return run(
         () =>
           mutation({ ...envelope(), type: 'SET_PROVIDER', provider, model }),
-        'Provider saved. Review and confirm consent for this recipient.',
+        'Provider and model saved.',
+        'provider',
       );
     },
     requestPermission() {
@@ -298,14 +326,22 @@ export function createOptionsController(
       try {
         request = environment.requestPermission(provider.id);
       } catch {
-        publish({ error: ERROR_COPY.permission_denied });
+        publish({
+          error: ERROR_COPY.permission_denied,
+          notice: '',
+          feedbackSection: 'permission',
+        });
         return;
       }
-      return run(async () => {
-        const permission = await request;
-        publish({ permission, test: 'idle' });
-        if (!permission) throw new Error(ERROR_COPY.permission_denied);
-      }, 'Provider host access granted.');
+      return run(
+        async () => {
+          const permission = await request;
+          publish({ permission, test: 'idle' });
+          if (!permission) throw new Error(ERROR_COPY.permission_denied);
+        },
+        'Provider host access granted.',
+        'permission',
+      );
     },
     setCredential(credential: string) {
       const provider = selected();
@@ -326,7 +362,8 @@ export function createOptionsController(
             provider: provider.id,
             credential,
           }),
-        'Credential sent to the privileged session broker.',
+        'Session credential saved. Run the synthetic connection test to continue.',
+        'credential',
       );
     },
     testConnection() {
@@ -373,12 +410,17 @@ export function createOptionsController(
         environment.mode === 'demo'
           ? 'Synthetic UI simulation passed. No provider was contacted.'
           : 'Synthetic connection test passed. It may count toward your request limit and provider bill.',
+        'connection',
       );
     },
-    setPreferences(preferences: Preferences) {
-      const validated = PreferencesSchema.safeParse(preferences);
+    setPreferences(preferences: PreferencesPatch) {
+      const validated = PreferencesPatchSchema.safeParse(preferences);
       if (!validated.success) {
-        publish({ error: ERROR_COPY.invalid_request });
+        publish({
+          error: ERROR_COPY.invalid_request,
+          notice: '',
+          feedbackSection: 'preferences',
+        });
         return;
       }
       return run(
@@ -389,6 +431,7 @@ export function createOptionsController(
             preferences: validated.data,
           }),
         'Rules and limits saved.',
+        'preferences',
       );
     },
     consent(granted: boolean) {
@@ -423,15 +466,19 @@ export function createOptionsController(
         granted
           ? 'Consent recorded. You can now enable filtering.'
           : 'Consent withdrawn. Filtering is disabled and hidden posts are restored.',
+        'consent',
       );
     },
     setEnabled(enabled: boolean) {
+      // An existing consent already passed setup. Opening settings resets the
+      // displayed test result without invalidating consent or the session key.
       if (
         enabled &&
         (!state.status?.credentialConfigured ||
+          !state.status.consentGranted ||
           state.settings?.consent?.status !== 'granted' ||
           !state.permission ||
-          state.test !== 'passed')
+          state.test === 'failed')
       )
         return;
       return run(
@@ -439,6 +486,7 @@ export function createOptionsController(
         enabled
           ? 'Filtering enabled.'
           : 'Filtering paused. Hidden posts are restored.',
+        enabled ? 'consent' : 'activity',
       );
     },
     disconnect() {
@@ -449,29 +497,41 @@ export function createOptionsController(
         () =>
           mutation({ ...envelope(), type: 'DISCONNECT_PROVIDER', provider }),
         'Provider disconnected. The session credential was removed.',
+        'disconnect',
       );
     },
     clearData() {
       publish({ test: 'idle', diagnostics: null });
-      return run(async () => {
-        const reply = await send(client, { ...envelope(), type: 'CLEAR_DATA' });
-        if (reply.type === 'ACK')
-          publish({ dataRevision: reply.enablementGeneration });
-        await reload();
-      }, 'Local extension data cleared. Filtering is disabled.');
+      return run(
+        async () => {
+          const reply = await send(client, {
+            ...envelope(),
+            type: 'CLEAR_DATA',
+          });
+          if (reply.type === 'ACK')
+            publish({ dataRevision: reply.enablementGeneration });
+          await reload();
+        },
+        'Local extension data cleared. Filtering is disabled.',
+        'reset',
+      );
     },
     previewDiagnostics() {
-      return run(async () => {
-        const reply = await send(client, {
-          ...envelope(),
-          type: 'EXPORT_DIAGNOSTICS',
-        });
-        if (reply.type !== 'DIAGNOSTICS')
-          throw new Error(ERROR_COPY.internal_error);
-        publish({
-          diagnostics: DiagnosticExportSchema.parse(reply.diagnostics),
-        });
-      }, 'Review the sanitized preview before choosing to share it.');
+      return run(
+        async () => {
+          const reply = await send(client, {
+            ...envelope(),
+            type: 'EXPORT_DIAGNOSTICS',
+          });
+          if (reply.type !== 'DIAGNOSTICS')
+            throw new Error(ERROR_COPY.internal_error);
+          publish({
+            diagnostics: DiagnosticExportSchema.parse(reply.diagnostics),
+          });
+        },
+        'Review the sanitized preview before choosing to share it.',
+        'data',
+      );
     },
     dispose() {
       disposed = true;
@@ -479,7 +539,7 @@ export function createOptionsController(
       ++operationEpoch;
       unsubscribe?.();
       listeners.clear();
-      state = initial();
+      state = initialOptions();
     },
   };
 }
@@ -593,6 +653,8 @@ export function createPopupController(client: PopupClient) {
 export type PopupController = ReturnType<typeof createPopupController>;
 
 export function statusHeading(status: PublicStatus): string {
+  if (status.error?.code === 'estimated_cost_limit')
+    return 'Estimated cost cap blocking requests';
   switch (status.state) {
     case 'needs_setup':
       return 'Setup needed';
@@ -606,6 +668,8 @@ export function statusHeading(status: PublicStatus): string {
 }
 
 export function statusCopy(status: PublicStatus): string {
+  if (status.error?.code === 'estimated_cost_limit')
+    return 'A reliable cost estimate is unavailable. The estimated daily cost cap blocks new provider requests.';
   if (status.error) return ERROR_COPY[status.error.code];
   if (status.state === 'needs_setup')
     return 'Complete provider setup in settings. Posts stay visible.';

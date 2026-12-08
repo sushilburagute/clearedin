@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { Frame } from '../components/Frame';
-import '../styles/site.css';
+import stylesheet from '../styles/site.css?url';
 interface Props {
   title: string;
   description: string;
@@ -15,6 +15,14 @@ const production =
   import.meta.env.PROD && process.env.VERCEL_ENV === 'production';
 const allowIndexing = production && indexable;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const siteName = 'ClearedIn';
+const pageTitle = `${title} | ${siteName}`;
+const website = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: siteName,
+  url: canonical.href,
+};
 const shareImage = new URL('/sample-feed.png', Astro.site);
 const shareAlt =
   'ClearedIn sample feed showing a visible job opening and a hidden engagement bait post.';
@@ -27,17 +35,16 @@ const html = renderToString(
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    {production && (
-      <script is:inline type="module" src="/tag-manager.js"></script>
-    )}
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href={stylesheet} />
+    <slot name="head" />
     {!allowIndexing && <meta name="robots" content="noindex" />}
     {indexable && (
       <>
         <link rel="canonical" href={canonical} />
         <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="ClearedIn" />
-        <meta property="og:title" content={title + ' | ClearedIn'} />
+        <meta property="og:site_name" content={siteName} />
+        <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonical} />
         <meta property="og:image" content={shareImage} />
@@ -46,11 +53,14 @@ const html = renderToString(
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content={shareAlt} />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={title + ' | ClearedIn'} />
+        <meta name="twitter:title" content={pageTitle} />
         <meta name="twitter:description" content={description} />
         <meta name="twitter:image" content={shareImage} />
         <meta name="twitter:image:alt" content={shareAlt} />
       </>
+    )}
+    {allowIndexing && canonical.pathname === '/' && (
+      <script type="application/ld+json" set:html={JSON.stringify(website)} />
     )}
     <meta name="description" content={description} />
     <meta
@@ -59,11 +69,15 @@ const html = renderToString(
       media="(prefers-color-scheme: dark)"
     />
     <meta name="theme-color" content="#f7f7f5" />
-    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
-    <title>{title} | ClearedIn</title>
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="128x128" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" sizes="any" />
+    <title>{pageTitle}</title>
   </head>
   <body>
     <Fragment set:html={html} />
     <slot />
+    {production && (
+      <script is:inline type="module" src="/tag-manager.js"></script>
+    )}
   </body>
 </html>

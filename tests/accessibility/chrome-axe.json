@@ -1,0 +1,605 @@
+{
+  "browser": "158.0.8127.108",
+  "rows": [
+    {
+      "route": "/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 26,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": ["#quick-engagement_bait"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            },
+            {
+              "target": ["#quick-job_posting"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            },
+            {
+              "target": ["#quick-technical_content"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            },
+            {
+              "target": ["#quick-promotion"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            }
+          ],
+          "count": 4
+        }
+      ],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/demo/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 26,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": ["#rule-job_posting"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            },
+            {
+              "target": ["#rule-referral"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/how-it-works/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/install/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/setup/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/privacy/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 24,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/support/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 20,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/changelog/",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/404.html",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 16,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "options.html",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 23,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "popup.html",
+      "width": 1440,
+      "scheme": "light",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 1440,
+      "viewport": 1440
+    },
+    {
+      "route": "/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 24,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/demo/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 26,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": ["#rule-job_posting"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            },
+            {
+              "target": ["#rule-referral"],
+              "reason": "Fix any of the following:\n  Element's background color could not be determined due to a background gradient"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/how-it-works/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/install/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/setup/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/privacy/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 24,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/support/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 20,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/changelog/",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/404.html",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 16,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "options.html",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 23,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "popup.html",
+      "width": 375,
+      "scheme": "dark",
+      "forced": "none",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 375,
+      "viewport": 375
+    },
+    {
+      "route": "/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 24,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["#job-hunt"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": [".recruit-image > div > span"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["strong"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": [".btn.btn-primary[href$=\"install/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 5
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/demo/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 26,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["#pause"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/how-it-works/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["article > .btn.btn-primary[href$=\"demo/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/install/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": [".guide-actions > .btn-primary.btn"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": [".btn-primary.btn[href$=\"setup/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 3
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/setup/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["article > .btn.btn-primary[href$=\"demo/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/privacy/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 24,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["article > .btn-primary.btn[href$=\"demo/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/support/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 20,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["article > .btn.btn-primary[href$=\"demo/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/changelog/",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["article > .btn.btn-primary[href$=\"demo/\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "/404.html",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 16,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "nodes": [
+            {
+              "target": [".header-action"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            },
+            {
+              "target": ["a[href$=\"/#studio\"]"],
+              "reason": "Fix any of the following:\n  Element has a 1:1 contrast ratio with the background"
+            }
+          ],
+          "count": 2
+        }
+      ],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "options.html",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 23,
+      "incomplete": [],
+      "pageWidth": 320,
+      "viewport": 320
+    },
+    {
+      "route": "popup.html",
+      "width": 320,
+      "scheme": "light",
+      "forced": "active",
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 17,
+      "incomplete": [],
+      "pageWidth": 320,
+      "viewport": 320
+    }
+  ]
+}
