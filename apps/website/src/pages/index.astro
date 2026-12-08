@@ -4,33 +4,13 @@ import { getImage } from 'astro:assets';
 import studioPhoto from '../assets/studio.jpg';
 import Site from '../layouts/Site.astro';
 import { Studio, type StudioProps } from '../components/Studio';
-import { CATEGORY_DEFINITION_BY_ID } from '@clearedin/taxonomy';
 import { SYNTHETIC_FIXTURES } from '@clearedin/test-fixtures/fake-classifier';
 import { buildDemoPolicies } from '../demo-policy';
 const policies = await buildDemoPolicies();
 const samples = [
-  ['engagement-bait', 'engagement_bait', 'chat', 'Leo Park', 'Growth marketer'],
-  [
-    'job-referral',
-    'job_posting',
-    'briefcase',
-    'Mira Shah',
-    'Engineering manager',
-  ],
-  [
-    'technical-launch',
-    'technical_content',
-    'code',
-    'Jules Chen',
-    'Compiler engineer',
-  ],
-  [
-    'consulting-milestone',
-    'promotion',
-    'spark',
-    'Alex Reed',
-    'Independent database consultant',
-  ],
+  ['job-referral', 'Mira Shah', 'Engineering manager'],
+  ['sponsored', 'Query School', 'Sponsored'],
+  ['engagement-bait', 'Leo Park', 'Growth marketer'],
 ] as const;
 const photo = await getImage({
   src: studioPhoto,
@@ -41,24 +21,24 @@ const photo = await getImage({
 });
 // Match the referral card's image column. Only wider layouts preload it.
 const photoSizes =
-  '(max-width: 700px) calc(53vw - 32px), (max-width: 1200px) 33vw, 390px';
+  '(max-width: 445px) 35vw, (max-width: 800px) 49vw, (max-width: 1200px) 26vw, 290px';
 const props: StudioProps = {
   image: {
     src: photo.src,
     srcSet: photo.srcSet.attribute,
     sizes: photoSizes,
   },
-  posts: samples.map(([id, category, icon, author, role]) => ({
+  posts: samples.map(([id, author, role]) => ({
     id,
-    category,
-    icon,
     author,
     role,
-    label: CATEGORY_DEFINITION_BY_ID[category].label,
-    text: SYNTHETIC_FIXTURES.find((post) => post.id === id)!.text.replace(
-      '[Synthetic example] ',
-      '',
-    ),
+    text:
+      id === 'sponsored'
+        ? 'Learn to tune slow SQL queries in a hands-on course for backend engineers.'
+        : SYNTHETIC_FIXTURES.find((post) => post.id === id)!.text.replace(
+            '[Synthetic example] ',
+            '',
+          ),
     policy: policies.get(id)!,
   })),
 };
@@ -67,7 +47,7 @@ const page = createElement(Studio, props);
 
 <Site
   title="Choose what stays in your LinkedIn feed"
-  description="ClearedIn filters your desktop LinkedIn home feed by category. Try hiding engagement bait and protecting job postings on fictional posts, then explore the development extension."
+  description="ClearedIn filters your desktop LinkedIn home feed. Try hiding ads and engagement bait on a fictional feed, then set up the development extension."
   page={page}
 >
   <link

@@ -14,7 +14,7 @@ The web and privacy owners confirm the public operator, monitored contact, marke
 
 ## Desktop extension publication
 
-The development build lets the user grant provider permission, save a session API key, test the connection with a synthetic example, choose rules and explicitly enable filtering. It sends eligible post text to the selected provider, skips recognized sponsored posts and restores collapsed posts on pause. The product owner approved this opt-in workflow. Public distribution scope still requires a decision. [Security design](../security-and-privacy.md)
+The development build lets the user grant provider permission, save a session API key, test the connection with a synthetic example, choose rules and explicitly enable filtering. It sends eligible organic post text to the selected provider. The optional Ads rule uses recognized disclosures locally. Pausing restores collapsed posts. The product owner approved this opt-in workflow. Public distribution scope still requires a decision. [Security design](../security-and-privacy.md)
 
 | Area | Repository evidence | Remaining work |
 | --- | --- | --- |

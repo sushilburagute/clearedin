@@ -29,7 +29,7 @@ export default defineContentScript({
       window,
       () => {
         const session = createContentSession({
-          adapter: createLinkedInAdapter({ excludeSponsored: true }),
+          adapter: createLinkedInAdapter({ adsUseLocalDisclosure: true }),
           client: createRuntimeClient<ContentRequest>(),
           evaluate: createVisibilityEvaluator({ allowExperimental: true }),
           thresholds({ provider, model }) {

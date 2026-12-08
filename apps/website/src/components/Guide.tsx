@@ -1,6 +1,13 @@
 import { pages } from '../content';
-import { guides } from './Frame';
-import { Icon } from './Icon';
+
+const documentation = {
+  'how-it-works': ['/docs/filtering/', 'Read the filtering guide'],
+  install: ['/docs/', 'Open the installation guide'],
+  setup: ['/docs/api-keys/', 'Read the API key guide'],
+  privacy: ['/docs/api-keys/', 'Read about API key storage'],
+  support: ['/docs/troubleshooting/', 'Open the troubleshooting guide'],
+  changelog: ['/docs/', 'Open the docs'],
+} as const;
 
 export function Guide({
   page,
@@ -10,10 +17,11 @@ export function Guide({
   production: boolean;
 }) {
   const faq = page.slug === 'support';
+  const [docsHref, docsLabel] = documentation[page.slug];
   return (
     <div className="guide-layout">
       <article className="guide">
-        <div className="guide-intro tile">
+        <header className="guide-intro">
           <h1>{page.title}</h1>
           <p>{page.description}</p>
           {page.slug === 'install' && (
@@ -40,10 +48,10 @@ export function Guide({
               <a href="https://x.com/sush_dev">@sush_dev on X</a>.
             </p>
           )}
-        </div>
+        </header>
         <div className="guide-sections">
           {page.slug === 'privacy' && (
-            <section className="panel" aria-labelledby="analytics">
+            <section aria-labelledby="analytics">
               <h2 id="analytics" tabIndex={-1}>
                 Website analytics
               </h2>
@@ -81,14 +89,14 @@ export function Guide({
           )}
           {page.sections.map((section) =>
             faq ? (
-              <details className="panel" key={section.title}>
+              <details key={section.title}>
                 <summary>{section.title}</summary>
                 {section.paragraphs.map((p) => (
                   <p key={p}>{p}</p>
                 ))}
               </details>
             ) : (
-              <section className="panel" key={section.title}>
+              <section key={section.title}>
                 <h2>{section.title}</h2>
                 {section.paragraphs.map((p) => (
                   <p key={p}>{p}</p>
@@ -97,40 +105,18 @@ export function Guide({
             ),
           )}
         </div>
-        {page.slug === 'install' ? (
-          <a className="btn btn-primary" href="/setup/">
-            Continue to provider setup
-          </a>
-        ) : (
-          <a className="btn btn-primary" href="/demo/">
-            Try the full demo
-          </a>
-        )}
+        <a className="text-action" href={docsHref}>
+          {docsLabel}
+        </a>
       </article>
-      <aside className="guide-menu panel">
-        <h2>
-          <Icon name="book" /> Guides & support
-        </h2>
-        <nav aria-label="Guide pages">
-          {guides.map(([slug, label]) => (
-            <a
-              href={'/' + slug + '/'}
-              key={slug}
-              aria-current={slug === page.slug ? 'page' : undefined}
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-      </aside>
     </div>
   );
 }
 export function MissingPage() {
   return (
-    <div className="missing tile">
+    <div className="missing">
       <h1>Page not found</h1>
-      <p>Return to the feed studio to explore the sample feed and its rules.</p>
+      <p>Try the sample feed or browse the docs.</p>
       <a className="btn btn-primary" href="/#studio">
         Back to sample feed
       </a>

@@ -6,6 +6,7 @@ import type {
 } from '@clearedin/contracts';
 import { PostIdentitySchema } from '@clearedin/contracts';
 import {
+  extractLivePostContent,
   extractPostContent,
   localSourceId,
   SELECTORS,
@@ -39,8 +40,8 @@ export interface ObserverPorts {
 }
 
 export interface AdapterOptions {
-  /** Skip marked advertisements before reading or hashing their body. */
-  excludeSponsored?: boolean;
+  /** Process ads using local disclosures, with no access to their body text. */
+  adsUseLocalDisclosure?: boolean;
   /** Tests may inject observers/time/location; production defaults to the root's realm. */
   observers?: ObserverPorts;
   url?: () => URL;
@@ -123,6 +124,9 @@ export function createLinkedInAdapter(
         byte.toString(16).padStart(2, '0'),
       ).join('');
     });
+  const extract = options.adsUseLocalDisclosure
+    ? extractLivePostContent
+    : extractPostContent;
 
   function reportHealth(value: boolean) {
     if (healthy !== value) {
@@ -280,15 +284,6 @@ export function createLinkedInAdapter(
       localSponsored: state.content.localSponsored,
     });
   }
-  function excludedSponsored(node: Element) {
-    if (!options.excludeSponsored) return false;
-    if (node.matches('[data-ad-id], [data-ad-tracking-id]')) return true;
-    for (const marker of node.querySelectorAll(SELECTORS.sponsored)) {
-      if (/\b(?:promoted|sponsored)\b/i.test(marker.textContent ?? ''))
-        return true;
-    }
-    return false;
-  }
   function makeRoom(): boolean {
     if (states.size < MAX_TRACKED) return true;
     for (const state of states.values()) {
@@ -313,12 +308,12 @@ export function createLinkedInAdapter(
       if (old) remove(old);
       return null;
     }
-    if (excludedSponsored(node)) {
+    if (!old && !makeRoom()) return null;
+    const content = extract(node);
+    if (content === 'skip') {
       if (old) remove(old);
       return null;
     }
-    if (!old && !makeRoom()) return null;
-    const content = extractPostContent(node);
     if (!content) {
       // Ambiguous selectors invalidate the current observation.
       failOpen();
@@ -355,7 +350,7 @@ export function createLinkedInAdapter(
     void digest(content.digestInput)
       .then((contentDigest) => {
         if (!validRoute() || states.get(node) !== state) return;
-        if (!canRead(node) || excludedSponsored(node)) {
+        if (!canRead(node)) {
           remove(state);
           return;
         }
@@ -369,7 +364,11 @@ export function createLinkedInAdapter(
           return;
         }
         // Re-read after asynchronous hashing so a mutation cannot publish stale input.
-        const latest = extractPostContent(node);
+        const latest = extract(node);
+        if (latest === 'skip') {
+          remove(state);
+          return;
+        }
         if (!latest || !sameContent(state, latest)) {
           enqueue(node);
           return;
@@ -611,7 +610,10 @@ export function createLinkedInAdapter(
   return {
     version: EXTRACTOR_VERSION,
     supportsRoute: supportsFeedRoute,
-    extract: extractPostContent,
+    extract(node) {
+      const content = extract(node);
+      return content === 'skip' ? null : content;
+    },
     discover() {
       if (validRoute() && root) {
         suspended = false;

@@ -127,7 +127,7 @@ const definitions = {
       'Here is a reproducible benchmark comparing two queue implementations.',
   },
   sponsored: {
-    label: 'Sponsored posts',
+    label: 'Ads',
     definition:
       'A reliable visible Sponsored or Promoted disclosure on the post.',
     boundary:

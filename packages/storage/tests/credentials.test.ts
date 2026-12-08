@@ -221,6 +221,39 @@ describe('trusted session credentials and reset', () => {
     expect(session.values.size).toBe(0);
     expect((await storage.usage.read()).attempts).toBe(1);
   });
+  it.each(['disconnect', 'clearAll'] as const)(
+    '%s leaves the provider selected if session key deletion fails',
+    async (action) => {
+      const fixture = harness();
+      const selected = await fixture.storage.settings.write(
+        { ...createDefaultSettings(), provider: 'openai', model: 'synthetic' },
+        0,
+      );
+      await fixture.storage.credentials.set(
+        'openai',
+        'dummy',
+        selected.enablementGeneration,
+      );
+      vi.spyOn(
+        fixture.session,
+        action === 'disconnect' ? 'remove' : 'clear',
+      ).mockRejectedValueOnce(new Error('synthetic deletion failure'));
+      const reset = (storage: typeof fixture.storage) =>
+        action === 'disconnect'
+          ? storage.disconnect('openai', selected.enablementGeneration)
+          : storage.clearAll(selected.enablementGeneration);
+
+      await expect(reset(fixture.storage)).rejects.toThrow(
+        'storage_unavailable',
+      );
+      const restarted = fixture.restart();
+      expect(await restarted.settings.read()).toEqual(selected);
+      expect(await restarted.credentials.get('openai')).toBe('dummy');
+
+      expect((await reset(restarted)).settings.provider).toBeNull();
+      expect(await restarted.credentials.get('openai')).toBeNull();
+    },
+  );
   it('clear erases credentials, reservations, migration backups and diagnostics, leaving a disabled generation tombstone', async () => {
     const fixture = harness();
     await fixture.storage.credentials.set('openai', 'dummy', 0);

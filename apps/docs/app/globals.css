@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme inline {
+  --font-sans: 'Segoe UI', system-ui, sans-serif;
+}
+
+:root {
+  --color-fd-primary: #125b9b;
+}
+
+#nd-docs-layout {
+  --fd-layout-width: 1330px;
+}

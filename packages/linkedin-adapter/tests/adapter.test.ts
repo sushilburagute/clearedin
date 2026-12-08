@@ -408,19 +408,70 @@ describe('lifecycle, identity and reversible rendering', () => {
     expect(h.health).toEqual([true]);
     h.stop();
   });
-  it('skips marked advertisements before hashing and publishing live content', async () => {
+  it('publishes live ad disclosures without reading or hashing ad body text', async () => {
     const digest = vi.fn(async (text: string) =>
       createHash('sha256').update(text).digest('hex'),
     );
-    const h = harness(SYNTHETIC_FEED_HTML, { excludeSponsored: true, digest });
+    const h = harness(SYNTHETIC_FEED_HTML, {
+      adsUseLocalDisclosure: true,
+      digest,
+    });
+    const body = h.post.querySelector('.update-components-text p')!.firstChild!;
+    const readBody = vi.fn(() => 'Private ad copy');
+    Object.defineProperty(body, 'textContent', { get: readBody });
+    const identity = await h.start();
+    expect(readBody).not.toHaveBeenCalled();
+    expect(digest).toHaveBeenCalledExactlyOnceWith(
+      '["","partial",true,"none"]',
+    );
+    expect(h.posts[0]).toMatchObject({
+      text: '',
+      localSponsored: true,
+      extraction: 'partial',
+    });
+    h.adapter.apply(identity, localHide);
+    expect(h.post.hidden).toBe(true);
+    const marker = h.post.querySelector(
+      '.update-components-actor__sub-description',
+    )!;
+    marker.textContent = 'Sponsored by a friend';
+    h.mutate(marker);
     await h.flush();
-    h.intersect();
-    await h.flush();
-    expect(digest).not.toHaveBeenCalled();
-    expect(h.posts).toEqual([]);
     expect(h.post.hidden).toBe(false);
+    expect(h.removed).toEqual([identity]);
+    expect(readBody).not.toHaveBeenCalled();
     h.stop();
   });
+  it.each(['hidden', 'duplicate', 'body', 'metadata'])(
+    'keeps ads with %s evidence visible and private',
+    async (evidence) => {
+      const h = harness(SYNTHETIC_FEED_HTML, { adsUseLocalDisclosure: true });
+      const marker = h.post.querySelector(
+        '.update-components-actor__sub-description',
+      )!;
+      switch (evidence) {
+        case 'hidden':
+          marker.setAttribute('hidden', '');
+          break;
+        case 'duplicate':
+          marker.after(marker.cloneNode(true));
+          break;
+        case 'body':
+          h.post.querySelector('.update-components-text')!.append(marker);
+          break;
+        case 'metadata':
+          marker.remove();
+          h.post.setAttribute('data-ad-id', 'fixture');
+          break;
+      }
+      await h.flush();
+      h.intersect();
+      await h.flush();
+      expect(h.posts).toEqual([]);
+      expect(h.post.hidden).toBe(false);
+      h.stop();
+    },
+  );
   it('gates publication on visibility, cancels offscreen subscriptions, then re-emits on return', async () => {
     const digest = vi.fn(async (text: string) =>
       createHash('sha256').update(text).digest('hex'),

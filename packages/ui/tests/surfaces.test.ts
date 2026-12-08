@@ -340,7 +340,7 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     expect(credential.getAttribute('value') ?? '').toBe('');
   });
 
-  it('keeps sponsored posts out of live rules and consent tied to the saved recipient', async () => {
+  it('saves a live Ads rule and ties consent to the saved recipient', async () => {
     const session = createDemoSession();
     const controller = createOptionsController(session.client, {
       ...session.environment,
@@ -355,9 +355,30 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     await act(async () =>
       root.render(createElement(OptionsSurface, { controller })),
     );
-    expect(document.querySelectorAll('.ci-category')).toHaveLength(11);
+    expect(document.querySelectorAll('.ci-category')).toHaveLength(12);
     expect(document.body.textContent).toContain(
-      'Posts marked Sponsored or Promoted stay visible.',
+      'Ad text stays in your browser.',
+    );
+    const adsLabel = Array.from(
+      document.querySelectorAll<HTMLLabelElement>('.ci-category label'),
+    ).find((label) => label.textContent === 'Ads')!;
+    const ads = document.getElementById(
+      adsLabel.getAttribute('for')!,
+    ) as HTMLSelectElement;
+    expect(ads.value).toBe('show');
+    Object.defineProperty(ads, 'value', { configurable: true, value: 'hide' });
+    await act(async () =>
+      ads.dispatchEvent(new window.Event('change', { bubbles: true })),
+    );
+    await act(async () =>
+      ads
+        .closest('form')!
+        .dispatchEvent(
+          new window.Event('submit', { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(controller.getSnapshot().settings?.categoryModes.sponsored).toBe(
+      'hide',
     );
     expect(document.body.textContent).toContain(
       'Classification thresholds are experimental',

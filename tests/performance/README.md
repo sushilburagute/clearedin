@@ -18,6 +18,8 @@ From the root, run `pnpm package:chrome`, then `node experiments/browser-feasibi
 
 Reports and the two Chrome traces are under `experiments/browser-feasibility/results/`. Full runs use `chrome-soak-<UTC>-<pid>` and preflights use `chrome-soak-short-<UTC>-<pid>`. The traces capture matched 120-frame scrolls over the same feed and viewport before installation and during filtering. Review those traces for main-thread attribution. The sustained run also records page-level long tasks, fresh classification and restoration at five checkpoints, and garbage-collected feed-target heap, DOM and listener counts before, during and after filtering. The final checkpoint must receive its own synthetic provider reply and be restored by Pause. Fresh post and restore timings include harness polling and message round trips.
 
+Add `--ads-smoke` to save **Ads → Hide** in the packaged extension settings after the organic feed check. The fixture checks that Show and Pause restore ads and that Ads-only filtering sends zero provider requests. Use the short preflight for a quick run.
+
 The fixture reports concurrent HTTP requests at the provider boundary. Internal scheduler and classification-cache high-water marks, retained-object attribution and live provider timing require separate measurements. Retain the report with its trace files for reproduction.
 
 ### December 8, 2026 — Chrome 158 on Windows

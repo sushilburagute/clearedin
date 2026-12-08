@@ -1,6 +1,6 @@
 # ClearedIn
 
-ClearedIn is a development preview for a user-controlled LinkedIn home-feed filter. In desktop Chrome or Firefox, open the extension settings, select a provider, grant access, enter your own session key, and test the connection with a sample. Choose which categories to hide or protect, review the data disclosure and enable filtering. The extension leaves identified sponsored posts visible. The [website demo](https://clearedin.sush.dev/demo/) uses 14 synthetic posts and works without a key. Store listings and classifier quality acceptance are pending.
+ClearedIn is a development preview for a user-controlled LinkedIn home-feed filter. In desktop Chrome or Firefox, open the extension settings, select a provider, grant access, enter your own session key, and test the connection with a sample. Choose which categories to hide or protect, review the data disclosure and enable filtering. Set **Ads** to **Hide** to collapse posts labeled Sponsored or Promoted. Ad text stays in the browser. The [website demo](https://clearedin.sush.dev/demo/) uses 14 synthetic posts and works without a key. Store listings and classifier quality acceptance are pending.
 
 ## Run locally
 
@@ -9,6 +9,7 @@ Use Node **24.22.3** and pnpm **12.4.1**. From the repository root, install depe
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @clearedin/website dev
+pnpm --filter @clearedin/docs dev
 ```
 
 For the extension, run `pnpm --filter @clearedin/extension dev` for Chrome or `pnpm --filter @clearedin/extension dev:firefox` for Firefox. Development and fixture tests require no API key. If your shell has a different Node version, prefix pnpm commands with `npx --yes --package=node@24.22.3 --package=pnpm@12.4.1`.
@@ -26,7 +27,9 @@ Open **ClearedIn Development** from the browser's extensions menu and choose **S
 
 ## Deploy the website to Vercel
 
-Import the repository with **Root Directory** set to `apps/website` and leave **Include source files outside of the Root Directory in the Build Step** enabled so Astro can read the shared workspace packages and lockfile. The [Vercel configuration](apps/website/vercel.json) builds the static site with the pinned pnpm version. It skips install lifecycle scripts because the root `prepare` script generates browser extension files. The static demo needs no environment variables or API keys.
+Import the repository with **Root Directory** set to `apps/website` and leave **Include source files outside of the Root Directory in the Build Step** enabled. The [Vercel configuration](apps/website/vercel.json) builds Astro and the [Fumadocs guides](apps/docs/content) using the pinned pnpm version. The combined output serves the guides at `/docs/`. The install skips lifecycle scripts because the root `prepare` script generates browser extension files. The demo and guides need no environment variables or API keys.
+
+Edit the guides at `http://localhost:3000/docs/` using the docs dev command above. To check navigation between the website and the guides locally, run `pnpm --filter @clearedin/website build` and then `pnpm --filter @clearedin/website exec astro preview`.
 
 The public demo runs at [clearedin.sush.dev](https://clearedin.sush.dev/). Its pages allow indexing when Vercel builds with `VERCEL_ENV=production`. Production `robots.txt` points to the canonical sitemap. Other builds disallow crawling, omit the sitemap, and carry a `noindex` directive. The 404 page always carries `noindex`. Production visitors can opt into Google Analytics or withdraw through the footer’s Analytics settings. All deployments apply the security headers and give Astro’s fingerprinted assets a one-year browser cache. When changing the workspace pnpm version, update both commands in `apps/website/vercel.json` as well.
 
