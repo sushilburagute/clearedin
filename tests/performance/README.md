@@ -28,6 +28,8 @@ Both 120-frame traces had a 6.2 ms p95 frame interval. Across the captured rende
 
 At the end of the run, entering the feed from Jobs and reloading took 4,249 ms to classify a fresh post. A second fresh post after the 120-node burst took 6,737 ms. Both exceeded the 2 s classification target and stayed within the 10 s deadline. All 20 sponsored posts remained visible and Pause removed every extension-owned node. These measurements used a 100,000-request test limit to exercise sustained traffic, compared with the default daily limit of 200.
 
+Six additional disposable Chrome profiles compared the same ZIP with 150 or 3,000 synthetic requests already in its usage history. At 150 entries the median time from insertion to hide was 314 ms after a reload and 1,325 ms after a burst. At 3,000 entries it was 2,362 ms and 3,665 ms respectively. Each burst had nine competing fixture requests ahead of the measured post. Most of the extra delay occurred before the local provider received that post. The timing includes feed discovery, scheduling and budget accounting. [Six runs and measurement method](../../experiments/browser-feasibility/evidence/chrome-history-timings.json)
+
 ## November 21, 2026 — installed Firefox on a synthetic home feed
 
 The 200-card run exposed a discovery bug when more cards arrived than the pending queue could process. The walker now pauses until there is room. A [200-post regression test](../../packages/linkedin-adapter/tests/adapter.test.ts) checks that every card reaches the intersection observer.

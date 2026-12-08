@@ -1,0 +1,144 @@
+{
+  "version": "Chrome/158.0.8127.108",
+  "chromeZipSha256": "9fe151f0aa15a34ef3b32453de9a87e9e6c770ab32ee55dd9e374008846e06dd",
+  "configuredDailyLimit": 100000,
+  "shippingDefaultDailyLimit": 200,
+  "fixture": "Normal loopback 200-card feed using fresh disposable profiles and unchanged packaged Chrome extension. Identical preferences in both cohorts, even though the 150-row history fits under the default daily limit. Three alternating profiles per cohort. Route probe follows jobs-to-feed navigation and a normal reload; burst probe follows insertion of 120 unrelated nodes in one mutation. Only synthetic fixture history was seeded.",
+  "timing": "The page records insertion and the MutationObserver callback after the post is hidden. The fixture server records the completed probe request body. Renderer and Node clocks use their performance time origins on the same host. Pre-request time also includes observation, coordinator admission and scheduler queuing; the benchmark does not separately time storage or actual pixel presentation.",
+  "samples": [
+    {
+      "report": "chrome-soak-2026-12-08T04-47-41-732Z-21416.json",
+      "seedEntries": 150,
+      "route": {
+        "insertToRequestMs": 149,
+        "requestToHideMs": 19,
+        "insertToHideMs": 168,
+        "otherRequestsBeforeProbe": 4
+      },
+      "burst": {
+        "insertToRequestMs": 1265,
+        "requestToHideMs": 92,
+        "insertToHideMs": 1358,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    },
+    {
+      "report": "chrome-soak-2026-12-08T04-47-46-677Z-18420.json",
+      "seedEntries": 3000,
+      "route": {
+        "insertToRequestMs": 2180,
+        "requestToHideMs": 182,
+        "insertToHideMs": 2362,
+        "otherRequestsBeforeProbe": 6
+      },
+      "burst": {
+        "insertToRequestMs": 3687,
+        "requestToHideMs": 328,
+        "insertToHideMs": 4015,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    },
+    {
+      "report": "chrome-soak-2026-12-08T04-47-57-281Z-13260.json",
+      "seedEntries": 150,
+      "route": {
+        "insertToRequestMs": 562,
+        "requestToHideMs": 108,
+        "insertToHideMs": 670,
+        "otherRequestsBeforeProbe": 4
+      },
+      "burst": {
+        "insertToRequestMs": 1058,
+        "requestToHideMs": 32,
+        "insertToHideMs": 1091,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    },
+    {
+      "report": "chrome-soak-2026-12-08T04-48-01-505Z-27084.json",
+      "seedEntries": 3000,
+      "route": {
+        "insertToRequestMs": 2246,
+        "requestToHideMs": 100,
+        "insertToHideMs": 2346,
+        "otherRequestsBeforeProbe": 6
+      },
+      "burst": {
+        "insertToRequestMs": 3308,
+        "requestToHideMs": 357,
+        "insertToHideMs": 3665,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    },
+    {
+      "report": "chrome-soak-2026-12-08T04-48-11-405Z-2356.json",
+      "seedEntries": 150,
+      "route": {
+        "insertToRequestMs": 298,
+        "requestToHideMs": 16,
+        "insertToHideMs": 314,
+        "otherRequestsBeforeProbe": 6
+      },
+      "burst": {
+        "insertToRequestMs": 1300,
+        "requestToHideMs": 25,
+        "insertToHideMs": 1325,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    },
+    {
+      "report": "chrome-soak-2026-12-08T04-48-15-298Z-11412.json",
+      "seedEntries": 3000,
+      "route": {
+        "insertToRequestMs": 2407,
+        "requestToHideMs": 173,
+        "insertToHideMs": 2581,
+        "otherRequestsBeforeProbe": 6
+      },
+      "burst": {
+        "insertToRequestMs": 2974,
+        "requestToHideMs": 222,
+        "insertToHideMs": 3197,
+        "otherRequestsBeforeProbe": 9
+      },
+      "fixtureRequests": 20,
+      "unexpectedRequests": 0
+    }
+  ],
+  "medians": {
+    "150": {
+      "route": {
+        "insertToRequestMs": 298,
+        "requestToHideMs": 19,
+        "insertToHideMs": 314
+      },
+      "burst": {
+        "insertToRequestMs": 1265,
+        "requestToHideMs": 32,
+        "insertToHideMs": 1325
+      }
+    },
+    "3000": {
+      "route": {
+        "insertToRequestMs": 2246,
+        "requestToHideMs": 173,
+        "insertToHideMs": 2362
+      },
+      "burst": {
+        "insertToRequestMs": 3308,
+        "requestToHideMs": 328,
+        "insertToHideMs": 3665
+      }
+    }
+  }
+}
