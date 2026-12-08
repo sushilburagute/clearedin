@@ -6,12 +6,50 @@ import { parseHTML } from 'linkedom';
 const root = new URL('../dist/', import.meta.url);
 const files = fs
   .readdirSync(root, { recursive: true })
-  .filter((file) => file.endsWith('.html'));
+  .filter((file) => file.endsWith('.html'))
+  .map((file) => file.replaceAll(path.sep, '/'));
+const guides = files.filter((file) => file.startsWith('docs/'));
+const marketing = files.filter((file) => !file.startsWith('docs/'));
 const production = process.env.VERCEL_ENV === 'production';
 const site = 'https://clearedin.sush.dev';
 const indexableUrls = [];
-assert.equal(files.length, 9);
-for (const file of files) {
+assert.equal(marketing.length, 9);
+assert.deepEqual(guides.sort(), [
+  'docs/api-keys/index.html',
+  'docs/filtering/index.html',
+  'docs/index.html',
+  'docs/troubleshooting/index.html',
+]);
+for (const file of guides) {
+  const html = fs.readFileSync(new URL(file, root), 'utf8');
+  const { document } = parseHTML(html);
+  const canonical = document.querySelector('link[rel="canonical"]')?.href;
+  assert.equal(canonical, new URL(file.replace(/index\.html$/, ''), site).href);
+  indexableUrls.push(canonical);
+  assert.equal(
+    Boolean(document.querySelector('meta[name="robots"][content="noindex"]')),
+    !production,
+    file,
+  );
+  assert.equal(document.querySelectorAll('script:not([src])').length, 0, file);
+  assert.ok(
+    document.querySelector('script[src^="/docs/_next/static/bootstrap/"]'),
+    file,
+  );
+  assert.ok(document.querySelector('a[href="/docs/filtering/"]'), file);
+  assert.equal(
+    document.querySelector('script[src*="tag-manager"]'),
+    null,
+    file,
+  );
+  assert.ok(
+    fs.existsSync(
+      new URL('./__next.$oc$slug.__PAGE__.txt', new URL(file, root)),
+    ),
+    file,
+  );
+}
+for (const file of marketing) {
   const html = fs.readFileSync(
     new URL(file.replaceAll(path.sep, '/'), root),
     'utf8',
@@ -137,7 +175,12 @@ for (const file of files) {
   }
   // Inline style blocks would be blocked by public/_headers.
   assert.doesNotMatch(html, /<style\b/i);
-  assert.doesNotMatch(html, /type="password"|api[_-]?key/i);
+  assert.equal(
+    document.querySelector(
+      'input[type="password"], input[name*="api-key" i], input[name*="api_key" i], input[name*="apikey" i]',
+    ),
+    null,
+  );
   for (const [, href] of html.matchAll(/href="(\/[^"#]*)"/g)) {
     const target = href.endsWith('/') ? `${href}index.html` : href;
     assert.ok(

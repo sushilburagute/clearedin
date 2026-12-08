@@ -2,8 +2,49 @@ import { readFile } from 'node:fs/promises';
 import { parseHTML } from 'linkedom';
 import { describe, expect, it, vi } from 'vitest';
 import { mountDemo } from '../../apps/website/src/demo';
+import { mountStudio } from '../../apps/website/src/studio';
 
 describe('built website synthetic demo', () => {
+  it('toggles each sample filter independently and reveals a single post', async () => {
+    const html = await readFile('apps/website/dist/index.html', 'utf8');
+    const { document } = parseHTML(html);
+    const adFilter = document.querySelector<HTMLButtonElement>(
+      '[data-rule="sponsored"]',
+    )!;
+    const baitFilter = document.querySelector<HTMLButtonElement>(
+      '[data-rule="engagement_bait"]',
+    )!;
+    const ad = document.querySelector<HTMLElement>('#sample-sponsored')!;
+    const adContent = ad.querySelector<HTMLElement>('.post-content')!;
+    const baitContent = document.querySelector<HTMLElement>(
+      '#sample-engagement-bait .post-content',
+    )!;
+    const status = document.querySelector('.sample-status')!;
+
+    mountStudio(document);
+    expect(adFilter.disabled).toBe(false);
+    expect(adContent.hidden).toBe(false);
+    expect(baitContent.hidden).toBe(true);
+
+    adFilter.click();
+    expect(adFilter.getAttribute('aria-pressed')).toBe('true');
+    expect(adContent.hidden).toBe(true);
+    expect(status.textContent).toBe('2 of 3 posts hidden');
+
+    ad.querySelector<HTMLButtonElement>('[data-reveal]')!.click();
+    expect(adContent.hidden).toBe(false);
+    expect(baitContent.hidden).toBe(true);
+    expect(adFilter.getAttribute('aria-pressed')).toBe('true');
+    expect(status.textContent).toBe('1 of 3 posts hidden');
+
+    baitFilter.click();
+    expect(baitContent.hidden).toBe(false);
+    expect(status.textContent).toBe('0 of 3 posts hidden');
+    adFilter.click();
+    adFilter.click();
+    expect(adContent.hidden).toBe(true);
+  });
+
   it('hides, protects, reveals, pauses and resets without any network request', async () => {
     const html = await readFile('apps/website/dist/demo/index.html', 'utf8');
     const { document, window } = parseHTML(html);

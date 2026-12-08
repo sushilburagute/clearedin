@@ -32,7 +32,7 @@ function describeDecision(decision: VisibilityDecision, input: PolicyInput) {
     .join(', ');
   switch (decision.reason) {
     case 'category_hidden':
-      return `Hidden · ${labels}`;
+      return `Hidden by ${labels}`;
     case 'protected':
       return `Always show · ${labels}`;
     case 'revealed':
@@ -41,7 +41,7 @@ function describeDecision(decision: VisibilityDecision, input: PolicyInput) {
       return 'Visible while the demo is paused';
     default:
       if (input.localSponsored)
-        return 'Visible · Sponsored posts are shown normally.';
+        return 'Sponsored posts stay visible until Ads is set to Hide.';
       if (input.classification?.abstention)
         return `Visible · ${abstentionText[input.classification.abstention]}`;
       return 'Visible · No hidden category matched.';

@@ -220,10 +220,6 @@ function PreferencesForm({
   const [limitEdit, setLimit] = useState<string | null>(null);
   const [capEdit, setCap] = useState<string | null>(null);
   const [currencyEdit, setCurrency] = useState<string | null>(null);
-  const connected = controller.environment.mode === 'connected';
-  const editableCategories = connected
-    ? CATEGORY_DEFINITIONS.filter(({ id }) => id !== 'sponsored')
-    : CATEGORY_DEFINITIONS;
   const modes = { ...settings.categoryModes, ...ruleEdits };
   const savedLimit = String(settings.dailyRequestLimit);
   const savedCap = settings.estimatedCostCap
@@ -233,7 +229,7 @@ function PreferencesForm({
   const limit = limitEdit ?? savedLimit;
   const cap = capEdit ?? savedCap;
   const currency = currencyEdit ?? savedCurrency;
-  const changedCategories = editableCategories.filter(
+  const changedCategories = CATEGORY_DEFINITIONS.filter(
     ({ id }) => modes[id] !== settings.categoryModes[id],
   );
   const changedCap =
@@ -274,8 +270,10 @@ function PreferencesForm({
           when several categories match. Show normally leaves the decision to
           your other rules.
         </p>
-        {connected && <p>Posts marked Sponsored or Promoted stay visible.</p>}
-        {editableCategories.map((category) => (
+        <p>
+          Ads use the feed’s disclosure label. Ad text stays in your browser.
+        </p>
+        {CATEGORY_DEFINITIONS.map((category) => (
           <CategoryControl
             key={category.id}
             label={category.label}
@@ -814,11 +812,7 @@ export function OptionsSurface({
         {feedback('consent')}
         {hasConsent &&
           state.settings &&
-          !Object.entries(state.settings.categoryModes).some(
-            ([id, mode]) =>
-              mode === 'hide' &&
-              (environment.mode !== 'connected' || id !== 'sponsored'),
-          ) && (
+          !Object.values(state.settings.categoryModes).includes('hide') && (
             <p>
               Choose Hide for at least one{' '}
               <a href="#categories-title">category</a> to start filtering posts.

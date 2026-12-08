@@ -118,7 +118,7 @@ for (const browser of ['chrome', 'firefox']) {
 }
 const website = await readFile(resolve('apps/website/dist/index.html'), 'utf8');
 assert(
-  website.includes('The extension is in development.'),
+  website.includes('Development preview for Chrome and Firefox'),
   'Website must accurately state extension availability',
 );
 assert(!/<script[^>]+src=["']https?:/i.test(website));

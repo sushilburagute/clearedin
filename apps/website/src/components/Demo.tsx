@@ -1,10 +1,27 @@
 import {
   CATEGORY_DEFINITIONS,
+  CATEGORY_DEFINITION_BY_ID,
   type CategoryDefinition,
 } from '@clearedin/taxonomy';
 import { SYNTHETIC_FIXTURES } from '@clearedin/test-fixtures/fake-classifier';
 import { Icon } from './Icon';
 import type { DemoPolicy } from '../demo-policy';
+
+const titles: Partial<Record<string, string>> = {
+  'job-referral': 'Job opening with a referral',
+  'technical-launch': 'Compiler release',
+  'motivational-story': 'Lessons from a missed flight',
+  'engagement-bait': 'Comment for the swipe file',
+  other: 'Office cactus update',
+  ambiguous: 'A vague teaser',
+  partial: 'An incomplete project update',
+  'unsupported-language': 'A post outside the language coverage',
+  refused: 'A declined classification',
+  injection: 'A post with embedded instructions',
+  'career-workshop': 'Interview practice workshop',
+  'industry-news': 'New interoperability standard',
+  'consulting-milestone': 'A consulting offer',
+};
 
 function CategoryRule({ category }: { category: CategoryDefinition }) {
   return (
@@ -30,33 +47,29 @@ export function Demo({
 }: {
   policies: ReadonlyMap<string, DemoPolicy>;
 }) {
-  const isIntroRule = ({ id }: CategoryDefinition) =>
-    id === 'job_posting' || id === 'referral';
-  const introRules = CATEGORY_DEFINITIONS.filter(isIntroRule);
-  const otherRules = CATEGORY_DEFINITIONS.filter((c) => !isIntroRule(c));
+  const featured = ['sponsored', 'job_posting', 'referral'] as const;
+  const otherRules = CATEGORY_DEFINITIONS.filter(
+    (category) => !featured.some((id) => id === category.id),
+  );
   const posts = [
-    ...SYNTHETIC_FIXTURES.map((f, i) => ({
+    ...SYNTHETIC_FIXTURES.map((f) => ({
       id: f.id,
-      title:
-        f.id === 'job-referral'
-          ? 'Job opening with a referral'
-          : 'Sample post ' + (i + 1),
+      title: titles[f.id] ?? f.id.replaceAll('-', ' '),
       body: f.text.replace('[Synthetic example] ', ''),
     })),
     {
       id: 'sponsored',
-      title: 'Synthetic sponsored post',
+      title: 'Sponsored course',
       body: 'Sponsored: Explore our imaginary developer course.',
     },
   ];
   return (
     <div className="full-demo">
-      <header className="demo-intro tile">
+      <header className="demo-intro">
         <h1>Try your feed rules</h1>
         <p>
-          Explore 12 categories on 14 fictional posts. Try setting Job postings
-          to Hide, then select Always show for Referrals to bring the first post
-          back.
+          Set a rule to see how it changes the sample feed. Your choices reset
+          when you reload.
         </p>
       </header>
       <noscript>
@@ -66,23 +79,17 @@ export function Demo({
       </noscript>
       <div className="demo-layout">
         <section className="demo-controls panel" aria-labelledby="demo-rules">
-          <div className="panel-title">
-            <span className="title-icon">
-              <Icon name="sliders" />
-            </span>
-            <h2 id="demo-rules" tabIndex={-1}>
-              Category rules
-            </h2>
-          </div>
+          <h2 id="demo-rules" tabIndex={-1}>
+            Category rules
+          </h2>
           <p>
-            Always show wins over Hide. Show normally lets other matching rules
-            apply. Changes stay in this tab.
+            Always show protects a post even when another rule would hide it.
           </p>
-          {introRules.map((c) => (
-            <CategoryRule category={c} key={c.id} />
+          {featured.map((id) => (
+            <CategoryRule category={CATEGORY_DEFINITION_BY_ID[id]} key={id} />
           ))}
           <details className="other-rules">
-            <summary>Explore the other {otherRules.length} categories</summary>
+            <summary>More categories</summary>
             {otherRules.map((c) => (
               <CategoryRule category={c} key={c.id} />
             ))}
@@ -97,7 +104,7 @@ export function Demo({
             <div className="toolbar-buttons">
               <button
                 id="pause"
-                className="btn btn-primary"
+                className="btn btn-outline"
                 type="button"
                 disabled
               >
@@ -124,9 +131,7 @@ export function Demo({
             </a>
           </div>
           <p className="section-intro">
-            These posts have fixed labels. The development extension uses your
-            provider to classify live posts and skips recognized sponsored
-            posts.
+            Fictional posts with preset categories.
           </p>
           {posts.map((post) => (
             <article

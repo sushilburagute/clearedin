@@ -20,7 +20,7 @@ export const pages = [
       {
         title: 'Uncertainty leaves the post visible',
         paragraphs: [
-          'Incomplete text, uncertain answers, and provider errors leave organic posts visible. The development extension uses experimental decision thresholds. It skips posts marked Sponsored or Promoted. The website demo lets you explore sponsored examples too.',
+          'Incomplete text, uncertain answers, and provider errors leave organic posts visible. The development extension uses experimental decision thresholds. Set Ads to Hide to collapse posts with a recognized Sponsored or Promoted label. The extension identifies those labels on the page without classifying the ad with your provider.',
         ],
       },
       {
@@ -125,7 +125,7 @@ export const pages = [
       {
         title: 'What your provider receives',
         paragraphs: [
-          'The connection test sends a fixed sample. After you consent and enable filtering, the extension sends selected visible post text and classification instructions directly to your provider. Names or personal information written in the post itself may be included. The extension skips recognized sponsored posts and excludes author profile fields, comments, messages and local post identifiers. Your provider receives the request from your network address.',
+          'The connection test sends a fixed sample. After you consent and enable filtering, the extension sends selected visible post text and classification instructions directly to your provider. Names or personal information written in the post itself may be included. Ads with recognized disclosures are handled locally. The extension excludes author profile fields, comments, messages and local post identifiers. Your provider receives the request from your network address.',
         ],
       },
       {
@@ -150,7 +150,7 @@ export const pages = [
       {
         title: 'Why is a post still visible?',
         paragraphs: [
-          'Always show overrides Hide. Uncertain or incomplete classifications, recognized sponsored posts, and posts outside the desktop home feed stay visible. Check your provider connection, daily request limit and saved rules in the extension settings.',
+          'Always show overrides Hide. Uncertain or incomplete classifications and posts outside the desktop home feed stay visible. Recognized ads stay visible until you set Ads to Hide. Check your provider connection, daily request limit and saved rules in the extension settings.',
         ],
       },
       {
@@ -187,7 +187,7 @@ export const pages = [
       {
         title: 'Opt-in home-feed filtering · 21 November 2026',
         paragraphs: [
-          'The development extension can use your selected provider after setup and consent. Packaged Chrome checks on fictional posts verified that pausing restores hidden posts and that recognized sponsored posts stay visible. Live LinkedIn compatibility and classifier quality still need verification.',
+          'The development extension can use your selected provider after setup and consent. Packaged Chrome checks on fictional posts verified that pausing restores hidden posts. Live LinkedIn compatibility and classifier quality still need verification.',
         ],
       },
       {

@@ -91,6 +91,7 @@ async function harness(
   let intersect: IntersectionObserverCallback | undefined;
   let mutate: MutationCallback | undefined;
   const adapter = createLinkedInAdapter({
+    adsUseLocalDisclosure: true,
     url: () => new URL('https://www.linkedin.com/feed/'),
     digest: async (text) => createHash('sha256').update(text).digest('hex'),
     observers: {
@@ -445,7 +446,10 @@ describe('real DOM adapter + content session + synthetic classifier + policy', (
     ]);
     h.deliver();
     await vi.advanceTimersByTimeAsync(1);
-    expect(h.root.innerHTML).toBe(h.original);
+    expect(h.root.querySelector('article')!.outerHTML).toBe(h.original);
+    expect(
+      h.root.querySelector('[data-clearedin-owned="placeholder"]'),
+    ).toBeNull();
     h.session.dispose();
   });
   it('ignores progress-only broadcasts after an unsuccessful classification', async () => {
@@ -468,15 +472,50 @@ describe('real DOM adapter + content session + synthetic classifier + policy', (
     expect(nextRoot.innerHTML).toBe('');
     h.session.dispose();
   });
-  it('keeps disclosed sponsored posts visible and local under all rule combinations', async () => {
+  it('uses the local Ads rule without sending a classification request', async () => {
+    const h = await harness({ sponsored: true });
+    const post = h.root.querySelector('article')!;
+    expect(post.hidden).toBe(false);
+    h.update({
+      categoryModes: { ...h.status.categoryModes, sponsored: 'hide' },
+    });
+    expect(post.hidden).toBe(true);
+    const placeholder = h.root.querySelector(
+      '[data-clearedin-owned="placeholder"]',
+    )!;
+    expect(
+      placeholder.shadowRoot!.querySelector('header span')!.textContent,
+    ).toBe('Hidden: Ads');
+    placeholder.shadowRoot!.querySelector<HTMLButtonElement>('button')!.click();
+    expect(post.hidden).toBe(false);
+    h.update({ categoryModes: h.status.categoryModes });
+    h.update({
+      categoryModes: { ...h.status.categoryModes, sponsored: 'hide' },
+    });
+    expect(post.hidden).toBe(false);
+    expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
+    h.session.dispose();
+  });
+  it('runs the Ads rule on its own and restores ads on pause', async () => {
     const h = await harness({
       sponsored: true,
       status: {
         categoryModes: {
           ...createDefaultCategoryModes(),
           sponsored: 'hide',
-          engagement_bait: 'hide',
         },
+      },
+    });
+    expect(h.root.querySelector('article')!.hidden).toBe(true);
+    h.pause();
+    expect(h.root.innerHTML).toBe(h.original);
+    expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
+    h.session.dispose();
+  });
+  it('does not classify an organic post when Ads is the only Hide rule', async () => {
+    const h = await harness({
+      status: {
+        categoryModes: { ...createDefaultCategoryModes(), sponsored: 'hide' },
       },
     });
     expect(h.root.querySelector('article')!.hidden).toBe(false);

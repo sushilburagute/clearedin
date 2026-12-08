@@ -290,6 +290,7 @@ async function chrome() {
         baseline,
         trace,
         routeSmoke: process.argv.includes('--route-smoke'),
+        adsSmoke: process.argv.includes('--ads-smoke'),
       });
       return;
     }

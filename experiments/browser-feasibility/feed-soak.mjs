@@ -460,6 +460,79 @@ async function checkReloadFromJobs({ page, until, fixture, message }) {
   }
 }
 
+async function checkAds({ page, until, fixture, message, options }) {
+  await message({
+    type: 'SET_PREFERENCES',
+    preferences: { categoryModes: { technical_content: 'show' } },
+  });
+  await options.evaluate(`(() => {
+    const label = [...document.querySelectorAll('.ci-category label')].find(label => label.textContent === 'Ads');
+    const select = document.getElementById(label.htmlFor);
+    if (select.value !== 'show') throw new Error('Ads must default to Show normally');
+    select.value = 'hide';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await until(
+    () =>
+      options.evaluate(
+        'Boolean(document.querySelector(".ci-category").closest("form").querySelector("button[type=submit]:enabled"))',
+      ),
+    'Ads rule ready to save',
+  );
+  await options.evaluate(
+    'document.querySelector(".ci-category").closest("form").requestSubmit()',
+  );
+  await until(async () => {
+    const { settings } = await message({ type: 'GET_SETTINGS' });
+    return settings.categoryModes.sponsored === 'hide';
+  }, 'Ads rule saved from packaged settings');
+
+  const feed = await openFeed(page, until);
+  const firstAd = `article:has(${SPONSORED})`;
+  try {
+    const before = fixture.counters();
+    await message({ type: 'SET_ENABLED', enabled: true });
+    await until(
+      () =>
+        feed.evaluate(`document.querySelector('${firstAd}')?.hidden === true`),
+      'Ads rule collapses disclosed ads',
+    );
+    const revealMs = await revealProbe(
+      feed,
+      until,
+      firstAd,
+      'Ad restored by Show',
+    );
+    await feed.evaluate(
+      `document.querySelectorAll('${firstAd}')[1].scrollIntoView({block: 'center'})`,
+    );
+    await until(
+      () => feed.evaluate(`document.querySelectorAll('${firstAd}')[1].hidden`),
+      'Second ad remains collapsed before Pause',
+    );
+    await message({ type: 'SET_ENABLED', enabled: false });
+    await until(
+      () =>
+        feed.evaluate(`!document.querySelector('article[hidden],${OWNED}')`),
+      'Pause restores all ads',
+    );
+    const { requests, unexpectedRequests } = fixture.counters();
+    assert.equal(
+      requests,
+      before.requests,
+      'Ads-only filtering sends no provider requests',
+    );
+    assert.equal(
+      unexpectedRequests,
+      before.unexpectedRequests,
+      'Ads-only filtering sends no unexpected traffic',
+    );
+    return { providerRequests: 0, revealMs, restoredAfterPause: true };
+  } finally {
+    await feed.close();
+  }
+}
+
 export async function runFeedSoak({
   id,
   page,
@@ -469,6 +542,7 @@ export async function runFeedSoak({
   baseline,
   trace,
   routeSmoke,
+  adsSmoke,
 }) {
   const manifest = JSON.parse(
     await readFile(join(fixture.unpacked, 'manifest.json'), 'utf8'),
@@ -673,6 +747,8 @@ export async function runFeedSoak({
   const routeRecovery =
     routeSmoke &&
     (await checkReloadFromJobs({ page, until, fixture, message }));
+  const adsRule =
+    adsSmoke && (await checkAds({ page, until, fixture, message, options }));
   assert.equal(
     fixture.counters().unexpectedRequests,
     0,
@@ -699,5 +775,6 @@ export async function runFeedSoak({
     active,
     afterPause: final,
     ...(routeRecovery ? { routeRecovery } : {}),
+    ...(adsRule ? { adsRule } : {}),
   };
 }

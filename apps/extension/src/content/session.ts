@@ -9,7 +9,7 @@
   PublicStatus,
   ThresholdProfile,
 } from '@clearedin/contracts';
-import { REMOTE_CATEGORY_IDS } from '@clearedin/contracts';
+import { CATEGORY_IDS, REMOTE_CATEGORY_IDS } from '@clearedin/contracts';
 
 interface SessionPost {
   post: ExtractedPost;
@@ -29,6 +29,7 @@ export function createContentSession(input: {
 }) {
   let status: PublicStatus | null = null;
   let thresholds: ThresholdProfile | null = null;
+  let remoteFiltering = false;
   let latestGeneration = -1;
   let broadcastRevision = 0;
   let readSequence = 0;
@@ -77,13 +78,18 @@ export function createContentSession(input: {
     if (
       !healthy ||
       !status ||
-      !thresholds ||
       !input.supportedRoute() ||
-      disposed
+      disposed ||
+      entry.revealed
     )
       return;
-    if (entry.revealed || entry.post.extraction !== 'complete') return;
-    if (!entry.result) {
+    if (!entry.post.localSponsored && !remoteFiltering) {
+      cancel(entry);
+      input.adapter.restore(entry.post.identity);
+      return;
+    }
+    if (!entry.post.localSponsored && !entry.result) {
+      if (entry.post.extraction !== 'complete') return;
       if (entry.requestId) return;
       const id = input.requestId();
       const generation = status.enablementGeneration;
@@ -121,17 +127,16 @@ export function createContentSession(input: {
         extractorHealthy: healthy,
         revealed: entry.revealed,
         extraction: entry.post.extraction,
-        localSponsored: false,
+        localSponsored: entry.post.localSponsored,
         categoryModes: status.categoryModes,
         classification: entry.result,
-        thresholds,
+        thresholds: entry.post.localSponsored ? null : thresholds,
       }),
     );
   }
 
   const callbacks: ExtractionCallbacks = {
     onPost(post) {
-      if (post.localSponsored) return;
       const key = identityKey(post.identity);
       if (posts.has(key)) return;
       const entry = { post, revealed: false, result: null, requestId: null };
@@ -175,15 +180,15 @@ export function createContentSession(input: {
     )
       thresholds = input.thresholds(next);
     status = next;
+    remoteFiltering = REMOTE_CATEGORY_IDS.some(
+      (id) => next.categoryModes[id] === 'hide' && thresholds?.categories[id],
+    );
     if (
       !next.enabled ||
       !next.consentGranted ||
       !next.credentialConfigured ||
-      !thresholds ||
       !input.supportedRoute() ||
-      !REMOTE_CATEGORY_IDS.some(
-        (id) => next.categoryModes[id] === 'hide' && thresholds?.categories[id],
-      )
+      (!remoteFiltering && next.categoryModes.sponsored !== 'hide')
     ) {
       stopFeed();
       return;
@@ -217,7 +222,7 @@ export function createContentSession(input: {
       observe();
       if (
         previous &&
-        REMOTE_CATEGORY_IDS.some(
+        CATEGORY_IDS.some(
           (id) => previous.categoryModes[id] !== next.categoryModes[id],
         )
       )

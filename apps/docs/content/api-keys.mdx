@@ -1,0 +1,18 @@
+---
+title: Connect a model provider
+description: Add your own API key in extension settings and understand where it is used.
+---
+
+## Add and test a key
+
+1. Open **Settings** in the browser extension.
+2. Choose TypeSafe Jev, OpenAI, or Anthropic and grant access to that provider's API when prompted.
+3. Enter your own API key and test the connection. The test sends a fixed sample to the chosen provider. It can count toward provider usage or charges.
+
+Enter keys only in the browser extension's settings. To revoke a leaked or unwanted key, use the provider's dashboard.
+
+## How the key is kept
+
+ClearedIn stores the key in the browser's extension session storage. You can close settings or switch tabs and keep filtering during that browser session. Re-enter the key after a browser restart. The key is excluded from browser sync. You can clear it from extension settings at any time.
+
+The extension background context sends HTTPS requests directly to the chosen provider. After you give consent and enable filtering, requests can include visible post text. Text in the post itself may include names or other personal information. Read the <a href="/privacy/">privacy details</a> and the provider's terms before enabling filtering.

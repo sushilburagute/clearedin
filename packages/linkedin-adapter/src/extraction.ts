@@ -130,12 +130,31 @@ function isSponsoredDisclosure(marker: Element): boolean {
   return true;
 }
 
-export function extractPostContent(post: Element): ExtractedContent | null {
-  if (!post.matches(SELECTORS.post)) return null;
+function validPostTree(post: Element): boolean {
+  if (!post.matches(SELECTORS.post)) return false;
   // Bound later selector queries and text walks even on adversarial oversized post trees.
   const walker = post.ownerDocument.createTreeWalker(post, 1);
   let count = 0;
-  while (walker.nextNode()) if (++count > 2_000) return null;
+  while (walker.nextNode()) if (++count > 2_000) return false;
+  return true;
+}
+
+function hasSponsoredDisclosure(post: Element, labels: Element[]): boolean {
+  const visibleLabels = labels.filter(
+    (node) =>
+      node.closest(SELECTORS.post) === post &&
+      !node.closest(
+        `${SELECTORS.quote}, ${SELECTORS.body}, [data-clearedin-owned], .comments-comment-item, .comments-comments-list`,
+      ) &&
+      visible(node, post),
+  );
+  return visibleLabels.length === 1 && isSponsoredDisclosure(visibleLabels[0]!);
+}
+
+function readPostContent(
+  post: Element,
+  localSponsored: boolean,
+): ExtractedContent | null {
   const quotes = ownedMatches(post, SELECTORS.quote);
   if (quotes.length > 1) return null;
   const quote = quotes[0];
@@ -182,15 +201,6 @@ export function extractPostContent(post: Element): ExtractedContent | null {
   )
     complete = false;
   if (quote && (!quoted.length || !visible(quote, post))) complete = false;
-  const markers = Array.from(post.querySelectorAll(SELECTORS.sponsored)).filter(
-    (node) =>
-      node.closest(SELECTORS.post) === post &&
-      !node.closest('.comments-comment-item, .comments-comments-list') &&
-      !quote?.contains(node) &&
-      visible(node, post),
-  );
-  const localSponsored =
-    markers.length === 1 && isSponsoredDisclosure(markers[0]!);
   const text = full.slice(0, MAX_POST_CHARACTERS);
   const extraction = complete ? 'complete' : 'partial';
   const repostContext = quote ? 'visible_quote' : 'none';
@@ -206,6 +216,37 @@ export function extractPostContent(post: Element): ExtractedContent | null {
       repostContext,
     ]),
   };
+}
+
+export function extractPostContent(post: Element): ExtractedContent | null {
+  if (!validPostTree(post)) return null;
+  const labels = Array.from(post.querySelectorAll(SELECTORS.sponsored));
+  return readPostContent(post, hasSponsoredDisclosure(post, labels));
+}
+
+const localAdContent: ExtractedContent = Object.freeze({
+  text: '',
+  extraction: 'partial',
+  localSponsored: true,
+  digestInput: JSON.stringify(['', 'partial', true, 'none']),
+  repostContext: 'none',
+});
+
+/** Eligible ads carry only a local disclosure. Ambiguous ads stay visible and private. */
+export function extractLivePostContent(
+  post: Element,
+): ExtractedContent | 'skip' | null {
+  if (!validPostTree(post)) return null;
+  const labels = Array.from(post.querySelectorAll(SELECTORS.sponsored));
+  if (hasSponsoredDisclosure(post, labels)) return localAdContent;
+  if (
+    post.matches('[data-ad-id], [data-ad-tracking-id]') ||
+    labels.some((label) =>
+      /\b(?:promoted|sponsored)\b/i.test(label.textContent ?? ''),
+    )
+  )
+    return 'skip';
+  return readPostContent(post, false);
 }
 
 export function localSourceId(post: Element): string | null {

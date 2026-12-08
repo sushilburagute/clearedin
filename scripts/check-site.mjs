@@ -13,6 +13,7 @@ async function walk(directory) {
   return files;
 }
 const pages = (await walk(root)).filter((file) => file.endsWith('.html'));
+const docsRoot = path.join(root, 'docs') + path.sep;
 for (const file of pages) {
   const html = await readFile(file, 'utf8');
   const { document } = parseHTML(html);
@@ -27,7 +28,8 @@ for (const file of pages) {
     document.querySelector('meta[name="description"]')?.getAttribute('content'),
     file,
   );
-  assert(html.includes('Public demo with fictional posts'), file);
+  if (!file.startsWith(docsRoot))
+    assert(html.includes('Public demo with fictional posts'), file);
   assert(
     !document.querySelector('input[type="password"]'),
     'Website must not collect keys',

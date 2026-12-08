@@ -164,18 +164,13 @@ export function createStorage(input: {
           settings: createDefaultSettings(),
           enablementGeneration: nextGeneration(generation),
         };
-        // Persist a non-secret disabled generation tombstone first. A crash cannot
-        // leave a previously enabled configuration or revive old callbacks.
         cache.clear();
         diagnostics.clear();
-        // Erase even if the capability has since been revoked. Never fall back to
-        // a different credential location. Missing facility has nothing to erase.
-        try {
-          await context.saveSettings(snapshot);
-        } finally {
-          if (browser.trustedSessionStorage)
-            await browser.trustedSessionStorage.clear();
-        }
+        // Erase the session key before releasing its provider selection. If
+        // interrupted, an old configuration without its key cannot make a call.
+        // Use the session port even if its capability flags have been revoked.
+        await browser.trustedSessionStorage?.clear();
+        await context.saveSettings(snapshot);
         await context.local.remove(USAGE_KEY);
         await context.local.remove(MIGRATION_BACKUP_KEY);
         return snapshot;
@@ -190,32 +185,28 @@ export function createStorage(input: {
           context,
           expectedGeneration,
         );
-        try {
-          const previous = await context.readSettings();
-          const snapshot = {
-            settings:
-              previous.settings.provider === selected
-                ? {
-                    ...previous.settings,
-                    enabled: false,
-                    provider: null,
-                    model: null,
-                    consent: null,
-                  }
-                : previous.settings,
-            enablementGeneration: nextGeneration(generation),
-          };
-          await context.saveSettings(snapshot);
-          // Billing reservations survive disconnect/reconnect; they are not refunds.
-          return snapshot;
-        } finally {
-          cache.clear();
-          diagnostics.clear();
-          if (browser.trustedSessionStorage)
-            await browser.trustedSessionStorage.remove(
-              `clearedin.credential.${selected}`,
-            );
-        }
+        cache.clear();
+        diagnostics.clear();
+        await browser.trustedSessionStorage?.remove(
+          `clearedin.credential.${selected}`,
+        );
+        const previous = await context.readSettings();
+        const snapshot = {
+          settings:
+            previous.settings.provider === selected
+              ? {
+                  ...previous.settings,
+                  enabled: false,
+                  provider: null,
+                  model: null,
+                  consent: null,
+                }
+              : previous.settings,
+          enablementGeneration: nextGeneration(generation),
+        };
+        await context.saveSettings(snapshot);
+        // Billing reservations survive disconnect/reconnect; they are not refunds.
+        return snapshot;
       }, true);
     },
   };

@@ -1,0 +1,28 @@
+---
+title: Get started
+description: Install the development preview and set up filtering on the LinkedIn home feed.
+---
+
+## Try the demo
+
+Explore the <a href="/demo/">interactive feed demo</a> to see how filtering works with fictional posts. The demo runs in your browser and needs no account or API key.
+
+## Install the development preview
+
+The Chrome Web Store and Firefox Add-ons listings are pending. To test the extension locally, clone the [ClearedIn repository](https://github.com/sushilburagute/clearedin) and install dependencies with Node 24.22.3 and pnpm 12.4.1.
+
+```sh
+pnpm install --frozen-lockfile
+```
+
+| Browser | Build command          | Load the extension                                                                                                                                                                                    |
+| ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome  | `pnpm package:chrome`  | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `apps/extension/.output/chrome-mv3`.                                                                      |
+| Firefox | `pnpm package:firefox` | Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `apps/extension/.output/firefox-mv3/manifest.json`. Firefox removes the temporary add-on when it restarts. |
+
+## Enable filtering
+
+1. Open **ClearedIn Development** from the extension menu and choose **Set up feed filtering**.
+2. Choose a model provider, grant the requested permission, and [add and test your API key](/api-keys/).
+3. [Set your filters](/filtering/), review what data the provider receives, and enable filtering.
+4. Open or reload the LinkedIn home feed in the same desktop browser profile.

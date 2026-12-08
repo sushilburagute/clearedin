@@ -4,10 +4,14 @@ dist/
 .output/
 .wxt/
 .astro/
+apps/docs/.next/
+apps/docs/.source/
+apps/docs/out/
+apps/docs/next-env.d.ts
 coverage/
 .release/
 # Pre-existing user-owned release artifacts are not source formatting inputs.
 artifacts/
 experiments/browser-feasibility/results/
 # Existing planning docs retain their authored tables; docs:check validates links/fences.
-docs/
+/docs/
