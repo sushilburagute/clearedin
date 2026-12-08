@@ -2,7 +2,12 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OptionsClient, OptionsRequest } from '@clearedin/contracts';
+import type {
+  BroadcastMessage,
+  OptionsClient,
+  OptionsRequest,
+  ReplyFor,
+} from '@clearedin/contracts';
 import {
   createDemoSession,
   createOptionsController,
@@ -150,10 +155,18 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     );
   });
 
-  it('keeps edited rules through refresh, merges untouched rules, and clears drafts on reset', async () => {
+  it('keeps local drafts and saves only edited fields after a same-generation update', async () => {
     const session = createDemoSession();
+    const send = vi.spyOn(session.client, 'send');
+    let notify: (message: BroadcastMessage) => void = () => {};
     const controller = createOptionsController(
-      session.client,
+      {
+        ...session.client,
+        subscribe(listener) {
+          notify = listener;
+          return () => {};
+        },
+      },
       session.environment,
     );
     await act(async () =>
@@ -175,19 +188,38 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     await edit();
     await act(async () => controller.refresh());
     expect(button(saveLabel).disabled).toBe(false);
-    const settings = controller.getSnapshot().settings!;
     await session.client.send({
       protocolVersion: 1,
       requestId: 'another-tab',
       type: 'SET_PREFERENCES',
       preferences: {
-        categoryModes: settings.categoryModes,
+        categoryModes: { promotion: 'always_show' },
         dailyRequestLimit: 42,
-        estimatedCostCap: null,
-        languages: ['en'],
       },
     });
-    await act(async () => controller.refresh());
+    const publicReply = await session.client.send({
+      protocolVersion: 1,
+      requestId: 'other-tab-status',
+      type: 'GET_PUBLIC_STATUS',
+    });
+    if (publicReply.type !== 'PUBLIC_STATUS')
+      throw Error('Missing test status');
+    expect(publicReply.status.enablementGeneration).toBe(
+      controller.getSnapshot().status?.enablementGeneration,
+    );
+    await act(async () =>
+      notify({
+        protocolVersion: 1,
+        requestId: 'another-tab',
+        type: 'STATUS_CHANGED',
+        status: publicReply.status,
+      }),
+    );
+    expect(controller.getSnapshot().settings).toMatchObject({
+      dailyRequestLimit: 42,
+      categoryModes: { promotion: 'always_show' },
+    });
+    expect(button(saveLabel).disabled).toBe(false);
     await act(async () =>
       select
         .closest('form')!
@@ -196,10 +228,23 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
         ),
     );
     expect(controller.getSnapshot().settings?.dailyRequestLimit).toBe(42);
-    expect(
-      Object.values(controller.getSnapshot().settings!.categoryModes),
-    ).toContain('hide');
+    expect(controller.getSnapshot().settings?.categoryModes).toMatchObject({
+      promotion: 'always_show',
+      job_posting: 'hide',
+    });
+    const lastSave = send.mock.calls
+      .filter(([request]) => request.type === 'SET_PREFERENCES')
+      .at(-1)?.[0];
+    if (lastSave?.type !== 'SET_PREFERENCES')
+      throw Error('Missing preferences save');
+    expect(lastSave.preferences).toEqual({
+      categoryModes: { job_posting: 'hide' },
+    });
     expect(button(saveLabel).disabled).toBe(true);
+    expect(
+      button(saveLabel).closest('section')?.querySelector('[role="status"]')
+        ?.textContent,
+    ).toBe('Rules and limits saved.');
     Object.defineProperty(select, 'value', {
       configurable: true,
       value: 'always_show',
@@ -342,6 +387,39 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     expect(button('Enable filtering').disabled).toBe(true);
   });
 
+  it('resumes with saved consent after settings reopen without another connection test', async () => {
+    const session = createDemoSession();
+    const send = vi.spyOn(session.client, 'send');
+    const setup = createOptionsController(session.client, session.environment);
+    await setup.start();
+    await setup.selectProvider('openai', 'SYNTHETIC-UI-ONLY');
+    await setup.requestPermission();
+    await setup.testConnection();
+    await setup.consent(true);
+    await setup.setEnabled(true);
+    await setup.setEnabled(false);
+    setup.dispose();
+    send.mockClear();
+
+    const reopened = createOptionsController(
+      session.client,
+      session.environment,
+    );
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller: reopened })),
+    );
+    const enable = button('Enable filtering');
+    expect(reopened.getSnapshot().test).toBe('idle');
+    expect(enable.disabled).toBe(false);
+    await click('Enable filtering');
+    expect(reopened.getSnapshot().status?.enabled).toBe(true);
+    expect(
+      send.mock.calls.some(
+        ([request]) => request.type === 'TEST_PROVIDER_CONNECTION',
+      ),
+    ).toBe(false);
+  });
+
   it('keeps the unavailable popup honest and opens settings without offering credentials', async () => {
     const openSettings = vi.fn();
     const controller = createPopupController(createUnavailableClient());
@@ -376,6 +454,66 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     await click('Reload status');
     expect(document.querySelector('h2')?.textContent).toBe('Setup needed');
     expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('explains cost-cap recovery and keeps pause available on both surfaces', async () => {
+    const session = createDemoSession();
+    const setup = createOptionsController(session.client, session.environment);
+    await setup.start();
+    await setup.selectProvider('openai', 'SYNTHETIC-UI-ONLY');
+    await setup.requestPermission();
+    await setup.testConnection();
+    await setup.consent(true);
+    await setup.setEnabled(true);
+    setup.dispose();
+
+    const client: OptionsClient = {
+      ...session.client,
+      async send<R extends OptionsRequest>(request: R): Promise<ReplyFor<R>> {
+        const reply = await session.client.send(request);
+        if (reply.type !== 'PUBLIC_STATUS' || !reply.status.enabled)
+          return reply;
+        return {
+          ...reply,
+          status: {
+            ...reply.status,
+            state: 'limited',
+            error: { code: 'estimated_cost_limit', retryable: false },
+          },
+        } as ReplyFor<R>;
+      },
+    };
+    const options = createOptionsController(client, session.environment);
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller: options })),
+    );
+    const activity = document.getElementById('activity-title')!.parentElement!;
+    expect(activity.textContent).toContain(
+      'Estimated cost cap blocking requests',
+    );
+    expect(activity.querySelector('a[href="#limits-title"]')?.textContent).toBe(
+      'Usage limits',
+    );
+    expect(button('Pause filtering').disabled).toBe(false);
+
+    const popup = createPopupController(client);
+    await act(async () =>
+      root.render(
+        createElement(PopupSurface, {
+          controller: popup,
+          openSettings: vi.fn(),
+        }),
+      ),
+    );
+    expect(document.body.textContent).toContain(
+      'clear the estimated daily cost cap',
+    );
+    expect(document.body.textContent).toContain(
+      'Reload the LinkedIn home feed',
+    );
+    expect(button('Pause filtering').disabled).toBe(false);
+    await click('Pause filtering');
+    expect(popup.getSnapshot().status?.enabled).toBe(false);
   });
 
   it('keeps provider and credential actions unavailable when the runtime cannot connect', async () => {

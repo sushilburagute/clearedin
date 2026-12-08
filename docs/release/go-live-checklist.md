@@ -1,40 +1,33 @@
 # ClearedIn go-live checklist
 
-Updated November 21, 2026. The public website already hosts a sample feed. Both browser packages implement the opt-in desktop home-feed workflow on the product branch. The [release ledger](gates.json) tracks the 11 decisions for publishing the extension. [Public demo](https://clearedin.sush.dev/demo/)
+The website demo uses a synthetic feed. The desktop extension is a locally installable development preview. The [release ledger](gates.json) records the status, accountable role and evidence for each publication decision. [Public demo](https://clearedin.sush.dev/demo/) · [Install the local preview](../../README.md#install-a-local-preview)
 
-## Path A — Announce the website demo
+## Website demo announcement
 
-Visitors can try 12 category rules on 14 synthetic posts without installing an extension, opening an account or entering a key.
-
-| Area | Delivered in the PRs | Engineering work before or after promotion |
+| Area | Repository evidence | Remaining work |
 | --- | --- | --- |
-| Demo and performance | Homepage and header lead to the demo. Homepage JavaScript transfer fell from 70.7 KB to 1.65 KB. Median desktop LCP on the local benchmark fell from 1.29 s to 0.77 s. | Verify the hosted candidate on desktop and mobile. Check real-user LCP, INP and CLS once field data is available. |
-| Search and sharing | Eight production URLs have sitemap entries, canonicals and social previews. The preview build excludes search crawlers. | Inspect the deployed sitemap, robots directives, response headers, sharing cards and missing-page behavior on the production host. Inspect indexing after Search Console verification. |
-| Privacy and accessibility | Analytics requires opt-in. Visitors can withdraw from the footer. Chromium checks covered keyboard navigation and withdrawal across tabs. | Verify deployed network behavior with the approved analytics container. Complete screen-reader, high-contrast and zoom acceptance across supported browsers. |
+| Demo and performance | The site builds a demo with 12 rules and 14 synthetic posts. Local browser checks cover layout, keyboard reveal and reduced motion. [Verification record](../completion-audit.md) | Verify the hosted release candidate on desktop and mobile. Review field LCP, INP and CLS when available. |
+| Search and sharing | The production build checks canonicals, social metadata and the sitemap. Preview builds carry `noindex`. | Check the deployed sitemap, robots directives, response headers, sharing cards and 404 response. Review indexing after the owner verifies the Search Console property. |
+| Privacy and accessibility | Production analytics requires opt-in. The footer allows withdrawal. Chromium checks covered keyboard navigation and withdrawal across tabs. | Confirm deployed analytics traffic and the published disclosures against the approved configuration. Complete manual screen-reader, forced-color and zoom acceptance. |
 
-**You or your designated owner**
+The web and privacy owners confirm the public operator, monitored contact, markets, analytics configuration, and access and retention for analytics and hosting logs. The web owner approves the announcement and any production promotion. [Privacy notice](https://clearedin.sush.dev/privacy/)
 
-- Confirm the public operator, monitored support mailbox, initial markets, analytics configuration and retention, and hosting log access and retention.
-- Review the protected Vercel candidate or grant access, approve the announcement and authorize production promotion. Verify the Search Console property for indexing reports.
+## Desktop extension publication
 
-[Website PR](https://github.com/sushilburagute/clearedin/pull/11) · [Privacy notice](https://clearedin.sush.dev/privacy/)
+The development build lets the user grant provider permission, save a session API key, test the connection with a synthetic example, choose rules and explicitly enable filtering. It sends eligible post text to the selected provider, skips recognized sponsored posts and restores collapsed posts on pause. The product owner approved this opt-in workflow. Public distribution scope still requires a decision. [Security design](../security-and-privacy.md)
 
-## Path B — Publish the desktop extension for Chrome and Firefox
-
-The installing user selects a provider, grants permission, enters a browser-session API key, tests the connection with a synthetic example, chooses feed rules and explicitly enables classification. The extension can send eligible post text to that provider. Recognized sponsored posts are skipped. Pause restores collapsed posts. The product owner confirmed authorization for the opt-in home-feed workflow. Confirm the scope of public distribution before submission. [Store reviewer notes](store-review.md) · [Security design](../security-and-privacy.md)
-
-| Area | Delivered in the PRs | Engineering work remaining |
+| Area | Repository evidence | Remaining work |
 | --- | --- | --- |
-| Feed and providers | Packaged Chrome and Firefox exercised the real onboarding and filtering path against offline fixtures. Permission and session-key handling, reveal, cross-tab pause and sponsored-post exclusion have test coverage. | Verify current LinkedIn markup in an authorized account, including sponsored labels in supported locales. Exercise each shipping provider with a restricted key, verify traffic and charges, and record failures and recovery. |
-| Quality, performance and accessibility | A 200-post Firefox fixture exposed a queue bug that was fixed. In 20 trials each, p95 reveal was 4 ms and p95 cross-tab pause was 64 ms. | Complete the 30-minute scroll and memory soak, compare both desktop browsers and run screen-reader acceptance. Evaluate at least 500 independently labeled examples with 200 held out against the documented precision, false-hide and recall thresholds. |
-| Security and privacy | User keys are held for the browser session. Provider permissions, explicit consent, a restricted connection policy, limits and revocation controls are implemented. Full and production dependency audits reported zero known advisories. | Verify signed-install browser restart, credential clearing, and outbound fields against each approved provider. Recheck dependencies and data declarations on the release candidate. |
-| Store packages | Clean-source reproducible ZIPs, a full reviewer source archive, Mozilla validation, icon, screenshot, permission descriptions and reviewer steps are available. Both desktops retained a saved rule in an unsigned upgrade rehearsal. | Apply approved production IDs and version. Finalize listing assets and declarations. Rebuild from the final tag, verify digests and signed install, upgrade and recovery, then submit via authorized accounts. |
-| After approval | The public site provides a demo while store listings are pending. | Verify each public listing and install flow, publish its install URL, update the changelog, and monitor store notices and support reports. |
+| Feed and providers | The Chrome package exercised onboarding, inferred hides, sponsored exclusion, reveal and cross-tab pause on an offline feed. Firefox exercised permission denial, grant and revocation in disposable profiles. [Verification record](../completion-audit.md) | Qualify current LinkedIn markup and sponsored labels in the agreed locales. Run each shipping provider with an authorized, restricted key and record data sent, usage charges, failure behavior and recovery. |
+| Classifier quality | The CLI scores held-out outcomes, checks the documented confidence bounds and ties the report to the input digest and declared run configuration. [Evaluation instructions](../testing-and-evaluation.md#evaluating-a-provider) | Assign two independent annotators, adjudicate the corpus and freeze the run configuration. Record held-out outcomes and review provenance, calibration and the numerical results. |
+| Performance and accessibility | The Firefox 200-post offline fixture measured reveal and cross-tab restoration. The repository has protocols for browser coverage and manual acceptance. [Performance evidence](../../tests/performance/README.md) · [Accessibility protocol](../../tests/accessibility/README.md) | Close the outstanding sustained-scroll, memory, live latency and reference-hardware checks. Complete the manual browser and assistive-technology matrix. |
+| Security and privacy | Provider permission, explicit consent, privileged session storage, request limits and revocation controls are implemented. [Security design](../security-and-privacy.md) | Verify credential removal and restart on persistent installs. Recheck the release candidate's dependencies and outbound data against the approved provider and store declarations. |
+| Store and recovery packages | Both browser ZIPs, reviewer source and local Mozilla validation have a documented build path. Both browsers retained and reset a rule in a local unsigned upgrade rehearsal. [Store reviewer notes](store-review.md) · [Release and recovery](README.md) | Apply approved identity and version. Build from the approved tag and verify digests. Exercise signed installation, upgrade and recovery. Finalize listings and submit through the authorized publisher accounts. |
+| After store approval | The site provides a demo and local-preview installation instructions. | Verify the store listings and install flows, publish the approved install URLs, and monitor store notices and support reports. |
 
-**You or your designated owner**
+### Decisions and access the owners provide
 
-- Confirm public Chrome and Firefox distribution scope, release markets, provider choices, provider retention disclosures and user-paid usage. Supply a test account or arrange a supervised live smoke test. Keep credentials outside chat.
-- Select the public publisher, license and stable Firefox ID. Own or delegate the two publisher accounts and complete identity, agreement, payment and two-factor steps as applicable.
-- Arrange independent labeling and human acceptance, approve final privacy and store declarations, name the support and incident owners, and authorize submission. Google and Mozilla review the uploads.
-
-[Quality criteria](../testing-and-evaluation.md) · [Performance results](../../tests/performance/README.md) · [Packaging PR](https://github.com/sushilburagute/clearedin/pull/10) · [Dependency audit PR](https://github.com/sushilburagute/clearedin/pull/9) · [Chrome submission](https://developer.chrome.com/docs/webstore/publish) · [Mozilla submission](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/)
+- The product owner confirms public distribution scope, markets, target browsers and shipping providers, including the terms of user-paid provider usage. Arrange a supervised live check with an authorized LinkedIn session and restricted provider credentials entered directly in the extension.
+- The evaluation and QA owners assign annotators and reviewers, arrange permitted data and test coverage, and record acceptance against the ledger evidence.
+- The privacy owner approves the provider disclosures, retention and store declarations. The release owner selects the publisher, license and stable Firefox ID, completes account verification and authorizes submission. [Chrome submission](https://developer.chrome.com/docs/webstore/publish) · [Mozilla submission](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/)
+- The release owner assigns a support contact and incident responder, rehearses recovery with the release candidate and records acceptance before release.

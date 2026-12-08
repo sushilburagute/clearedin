@@ -12,6 +12,14 @@ Run controlled network assertions before consent, during filtering, after withdr
 
 Every result needs expected/actual values, sample size, environment, repro, severity and owning component. Missing matrix cells stay pending.
 
+## Packaged Chrome soak
+
+From the root, run `pnpm package:chrome`, then `node experiments/browser-feasibility/browser-runner.mjs chrome --soak`. The runner unpacks the sole Chrome ZIP into a disposable profile, records its SHA-256 and confines both the feed and the fake TypeSafe provider to one local HTTPS fixture. The 30-minute timer starts after warm-up. Set `CLEAREDIN_SOAK_MINUTES=0.05` for a three-second preflight. Add `--route-smoke` to test entering `/feed/` from a `/jobs/` document and classifying a fresh post after a normal reload.
+
+Reports and the two Chrome traces are under `experiments/browser-feasibility/results/`. Full runs use `chrome-soak-<UTC>-<pid>` and preflights use `chrome-soak-short-<UTC>-<pid>`. The traces capture matched 120-frame scrolls over the same feed and viewport before installation and during filtering. Review those traces for main-thread attribution. The sustained run also records page-level long tasks, fresh classification and restoration at five checkpoints, and garbage-collected feed-target heap, DOM and listener counts before, during and after filtering. The final checkpoint must receive its own synthetic provider reply and be restored by Pause. Fresh post and restore timings include harness polling and message round trips.
+
+The fixture reports concurrent HTTP requests at the provider boundary. Internal scheduler and classification-cache high-water marks, retained-object attribution and live provider timing require separate measurements. Retain the report with its trace files for reproduction.
+
 ## November 21, 2026 — installed Firefox on a synthetic home feed
 
 The 200-card run exposed a discovery bug when more cards arrived than the pending queue could process. The walker now pauses until there is room. A [200-post regression test](../../packages/linkedin-adapter/tests/adapter.test.ts) checks that every card reaches the intersection observer.

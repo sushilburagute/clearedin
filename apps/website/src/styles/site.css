@@ -1,4 +1,4 @@
-@import '@clearedin/ui/styles.css';
+@import '@clearedin/ui/tokens.css';
 
 :root {
   --canvas: #f7f7f5;
@@ -356,7 +356,7 @@ svg {
   display: flex;
   align-items: center;
 }
-.full-feed > h2 {
+#demo-feed {
   font-size: clamp(1.45rem, 2.25vw, 1.9rem);
   letter-spacing: -0.05em;
 }
@@ -805,6 +805,7 @@ svg {
 .demo-toolbar p {
   font-weight: 650;
 }
+.feed-shortcut,
 .demo-toolbar a,
 .full-feed > a {
   display: inline-flex;
@@ -845,6 +846,9 @@ svg {
   margin-top: 6px;
   color: var(--muted);
   font-size: 0.875rem;
+}
+.feed-shortcut {
+  display: none;
 }
 
 @media (max-width: 850px) {
@@ -897,6 +901,9 @@ svg {
   .studio-aside > p {
     margin: 6px 0 10px;
   }
+  .feed-shortcut {
+    display: inline-flex;
+  }
   .quick {
     margin-top: 10px;
   }
@@ -930,6 +937,13 @@ svg {
   .toolbar-buttons {
     width: 100%;
     margin: 0;
+  }
+  .recruit-image {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+  .recruit-image > div {
+    padding: clamp(10px, 3vw, 14px);
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-color-scheme: dark) {

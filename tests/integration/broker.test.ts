@@ -74,6 +74,63 @@ describe('production settings broker (injected browser ports)', () => {
     );
   });
 
+  it('merges concurrently saved preference patches from different options tabs', async () => {
+    const { broker, fixture } = setup();
+    const cap = { amount: 5, currency: 'USD' };
+    const replies = await Promise.all([
+      broker.handle(
+        request('SET_PREFERENCES', {
+          preferences: {
+            categoryModes: { engagement_bait: 'hide' },
+            estimatedCostCap: cap,
+          },
+        }),
+        options,
+      ),
+      broker.handle(
+        request('SET_PREFERENCES', {
+          preferences: {
+            categoryModes: { technical_content: 'always_show' },
+            dailyRequestLimit: 20,
+          },
+        }),
+        { ...options, tabId: 2 },
+      ),
+    ]);
+    expect(replies.map(({ type }) => type)).toEqual(['ACK', 'ACK']);
+    expect(await broker.handle(request('GET_SETTINGS'), options)).toMatchObject(
+      {
+        type: 'SETTINGS',
+        settings: {
+          categoryModes: {
+            engagement_bait: 'hide',
+            technical_content: 'always_show',
+          },
+          dailyRequestLimit: 20,
+          estimatedCostCap: cap,
+        },
+      },
+    );
+    expect(
+      await broker.handle(
+        request('SET_PREFERENCES', {
+          preferences: { estimatedCostCap: null },
+        }),
+        options,
+      ),
+    ).toMatchObject({ type: 'ACK' });
+    expect(fixture.snapshot().broadcasts.at(-1)).toMatchObject({
+      type: 'STATUS_CHANGED',
+      preferencesChanged: true,
+    });
+    expect(await broker.handle(request('GET_SETTINGS'), options)).toMatchObject(
+      {
+        type: 'SETTINGS',
+        settings: { dailyRequestLimit: 20, estimatedCostCap: null },
+      },
+    );
+  });
+
   it.each([
     'SET_CREDENTIAL',
     'GET_SETTINGS',

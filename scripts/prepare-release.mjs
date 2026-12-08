@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { zip, zipEntries } from './release-zip.mjs';
+import { websiteArchive, zipEntries } from './release-zip.mjs';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -74,23 +74,10 @@ for (const name of archives) {
   await writeFile(`.release/${name}`, bytes);
   artifacts.push({ file: name, sha256: sha256(bytes), bytes: bytes.length });
 }
-async function siteFiles(directory, prefix = '') {
-  const result = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const name = `${prefix}${entry.name}`;
-    if (entry.isDirectory())
-      result.push(
-        ...(await siteFiles(path.join(directory, entry.name), `${name}/`)),
-      );
-    else
-      result.push({
-        name,
-        bytes: await readFile(path.join(directory, entry.name)),
-      });
-  }
-  return result.sort((a, b) => a.name.localeCompare(b.name));
-}
-const website = zip(await siteFiles('apps/website/dist'));
+const website = await websiteArchive('apps/website/dist');
+const websiteEnvironment = zipEntries(website).has('sitemap.xml')
+  ? 'production'
+  : 'preview';
 await writeFile('.release/website.zip', website);
 artifacts.push(
   { file: 'website.zip', sha256: sha256(website), bytes: website.length },
@@ -106,6 +93,7 @@ const inventory = {
   sourceCommit,
   dirtyWorkingTree: false,
   node: process.version,
+  websiteEnvironment,
   artifacts,
   sourceFiles: [...files].map(([file, bytes]) => ({
     file,

@@ -1,6 +1,6 @@
 {
   "family": "firefox",
-  "timestamp": "2026-11-21T04:52:04.680Z",
+  "timestamp": "2026-12-08T03:56:13.174Z",
   "checks": [
     {
       "name": "packaged WXT ZIP temporary add-on loaded",
@@ -11,7 +11,7 @@
       "passed": true
     },
     {
-      "name": "credential entry is unavailable in the development build",
+      "name": "credential entry waits for provider selection and host permission",
       "passed": true
     },
     {
@@ -39,7 +39,7 @@
   "upgrade": {
     "from": "0.1.0",
     "to": "0.1.1",
-    "sourceZipSha256": "1188c149f4f970246438f54de2d25d6cde201949d4321822ccf738f1b0d06f3d"
+    "sourceZipSha256": "aa7ae527bce26cfb776c909137ba0985146cf84d0030d79b6bacc4523113f8d2"
   },
-  "version": "160.0.1"
+  "version": "161.0.1"
 }

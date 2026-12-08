@@ -1,0 +1,589 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { cpus, platform, release, totalmem } from 'node:os';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { unpackZip } from '../../scripts/release-zip.mjs';
+
+const FEED_URL = 'https://www.linkedin.com/feed/';
+const JOBS_URL = 'https://www.linkedin.com/jobs/';
+const ARTICLE_COUNT = 200;
+const PLACEHOLDER = '[data-clearedin-owned="placeholder"]';
+const SPONSORED = '.update-components-actor__sub-description';
+const OWNED = '[data-clearedin-owned]';
+const CYCLE_MS = 500;
+
+// Only disposable profiles trust this per-run certificate. Every other hostname
+// fails DNS resolution, including optional providers outside this fixture.
+export async function startSoakFixture(profile, archivePath) {
+  const unpacked = join(profile, 'unpacked');
+  const archive = await readFile(archivePath);
+  await unpackZip(archive, unpacked);
+  const keyPath = join(profile, 'fixture.key');
+  const certPath = join(profile, 'fixture.crt');
+  const gitSsl = 'C:/Program Files/Git/usr/bin/openssl.exe';
+  const openssl =
+    process.platform === 'win32' && existsSync(gitSsl) ? gitSsl : 'openssl';
+  execFileSync(
+    openssl,
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=ClearedIn-local-fixture',
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+    ],
+    { stdio: 'pipe' },
+  );
+  const cert = await readFile(certPath);
+  const publicKey = new X509Certificate(cert).publicKey.export({
+    format: 'der',
+    type: 'spki',
+  });
+  const digest = createHash('sha256').update(publicKey).digest('base64');
+  let requests = 0;
+  let unexpectedRequests = 0;
+  let feedLoads = 0;
+  let requestsInFlight = 0;
+  let requestsInFlightHighWater = 0;
+  const probes = new Map();
+  const articles = Array.from(
+    { length: ARTICLE_COUNT },
+    (_, id) =>
+      `<article class="feed-shared-update-v2" data-urn="urn:li:activity:${id + 10000}">
+      ${id % 10 ? '' : '<span class="update-components-actor__sub-description">Sponsored</span>'}
+      <div class="update-components-text">Synthetic ${id % 10 ? 'organic' : 'sponsored'} compiler project ${id}</div></article>`,
+  ).join('');
+  const server = createServer(
+    { key: await readFile(keyPath), cert },
+    async (req, res) => {
+      try {
+        if (
+          req.headers.host === 'www.linkedin.com' &&
+          ['/feed/', '/jobs/'].includes(req.url)
+        ) {
+          ++feedLoads;
+          res.writeHead(200, { 'Content-Type': 'text/html' });
+          res.end(
+            `<!doctype html><html lang="en"><title>Synthetic feed</title><style>article,[data-clearedin-owned="placeholder"]{min-height:104px}</style><main><div role="feed">${articles}</div></main></html>`,
+          );
+        } else if (
+          req.headers.host === 'api.typesafe.ai' &&
+          req.method === 'POST' &&
+          req.url === '/v1/systemone'
+        ) {
+          let data = '';
+          for await (const chunk of req) data += chunk;
+          const { model, questions, state } = JSON.parse(data);
+          assert.equal(req.headers.authorization, 'Bearer synthetic-soak-key');
+          assert.equal(req.headers.cookie, undefined);
+          assert.match(state.post_text, /^Synthetic organic compiler project /);
+          ++requests;
+          ++requestsInFlight;
+          requestsInFlightHighWater = Math.max(
+            requestsInFlightHighWater,
+            requestsInFlight,
+          );
+          res.once('close', () => --requestsInFlight);
+          if (probes.has(state.post_text))
+            probes.set(state.post_text, probes.get(state.post_text) + 1);
+          const answers = Object.fromEntries(
+            Object.keys(questions).map((id) => [
+              id,
+              {
+                type: 'noul',
+                noul: ['sufficiency', 'technical_content'].includes(id) ? 1 : 0,
+              },
+            ]),
+          );
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              model,
+              answers,
+              usage: { input_tokens: 4, output_tokens: 12 },
+            }),
+          );
+        } else {
+          if (req.url !== '/favicon.ico') ++unexpectedRequests;
+          res.writeHead(404).end();
+        }
+      } catch {
+        ++unexpectedRequests;
+        res.writeHead(400).end();
+      }
+    },
+  );
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  return {
+    unpacked,
+    sourceZipSha256: createHash('sha256').update(archive).digest('hex'),
+    flags: [
+      '--no-proxy-server',
+      '--disable-quic',
+      '--disable-background-networking',
+      `--ignore-certificate-errors-spki-list=${digest}`,
+      `--host-resolver-rules=MAP www.linkedin.com 127.0.0.1:${port},MAP api.typesafe.ai 127.0.0.1:${port},MAP * ~NOTFOUND`,
+    ],
+    counters: () => ({
+      requests,
+      unexpectedRequests,
+      requestsInFlightHighWater,
+      feedLoads,
+    }),
+    watchProbe(text) {
+      assert(!probes.has(text), 'Liveness probe text must be fresh');
+      probes.set(text, 0);
+      return () => probes.get(text);
+    },
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  };
+}
+
+async function openFeed(page, until, url = FEED_URL) {
+  const feed = await page(url);
+  await until(
+    () =>
+      feed.evaluate(
+        `document.querySelectorAll('article').length === ${ARTICLE_COUNT}`,
+      ),
+    'offline 200-post fixture',
+  );
+  await feed.activate();
+  return feed;
+}
+
+async function measure(feed) {
+  await feed.send('HeapProfiler.collectGarbage');
+  return {
+    dom: await feed.send('Memory.getDOMCounters'),
+    heap: await feed.send('Runtime.getHeapUsage'),
+    feed: await feed.evaluate(`({
+      articles: document.querySelectorAll('article').length,
+      sponsored: document.querySelectorAll(${JSON.stringify(SPONSORED)}).length,
+      hidden: document.querySelectorAll('article[hidden]').length,
+      owned: document.querySelectorAll(${JSON.stringify(OWNED)}).length,
+    })`),
+  };
+}
+
+async function scrollSample(feed) {
+  const frameCount = 120;
+  const result = await feed.evaluate(`(async () => {
+    scrollTo(0, 0);
+    await new Promise(requestAnimationFrame);
+    const times = [];
+    for (let frame = 0; frame <= ${frameCount}; ++frame) {
+      scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * frame / ${frameCount});
+      times.push(await new Promise(requestAnimationFrame));
+    }
+    return { times, viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio }, scrollHeight: document.documentElement.scrollHeight };
+  })()`);
+  const intervals = result.times
+    .slice(1)
+    .map((time, i) => time - result.times[i]);
+  intervals.sort((a, b) => a - b);
+  return {
+    samples: intervals.length,
+    elapsedMs: result.times.at(-1) - result.times[0],
+    medianMs: intervals[Math.ceil(intervals.length * 0.5) - 1],
+    p95Ms: intervals[Math.ceil(intervals.length * 0.95) - 1],
+    maxMs: intervals.at(-1),
+    viewport: result.viewport,
+    scrollHeight: result.scrollHeight,
+  };
+}
+
+export async function runSoakBaseline({ page, until, fixture, trace }) {
+  let feed;
+  try {
+    feed = await openFeed(page, until);
+    const initial = await measure(feed);
+    assert.equal(initial.feed.owned, 0);
+    const sample = await trace('baseline', () => scrollSample(feed));
+    const final = await measure(feed);
+    assert.equal(final.feed.hidden, 0);
+    assert.equal(fixture.counters().requests, 0);
+    return { initial, ...sample, afterScroll: final };
+  } catch (error) {
+    throw new Error(
+      `${error.message} (fixture counters: ${JSON.stringify(fixture.counters())})`,
+      { cause: error },
+    );
+  } finally {
+    await feed?.close();
+  }
+}
+
+async function classifyProbe({ key, cycle, feed, fixture, until, start }) {
+  const text = `Synthetic organic compiler project liveness ${key}`;
+  const hits = fixture.watchProbe(text);
+  const selector = `article[data-soak-probe="${key}"]`;
+  const visible = await feed.evaluate(`(() => {
+    const node = document.createElement('article');
+    node.className = 'feed-shared-update-v2';
+    node.dataset.urn = 'urn:li:activity:${90000 + cycle}';
+    node.dataset.soakProbe = ${JSON.stringify(key)};
+    const text = document.createElement('div');
+    text.className = 'update-components-text';
+    text.textContent = ${JSON.stringify(text)};
+    node.append(text);
+    const feed = document.querySelector('[role=feed]');
+    feed.querySelector('article:not(:has(${SPONSORED}))').remove();
+    feed.prepend(node);
+    scrollTo(0, 0);
+    return !node.hidden && node.getBoundingClientRect().height > 0;
+  })()`);
+  assert(visible, `${key} probe was initially visible`);
+  const startedAt = performance.now();
+  await until(
+    async () =>
+      hits() > 0 &&
+      (await feed.evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    return node?.hidden && node.previousElementSibling?.matches(${JSON.stringify(PLACEHOLDER)});
+  })()`)),
+    `${key} fresh organic post reached the provider and was hidden`,
+  );
+  assert.equal(
+    hits(),
+    1,
+    `${key} fresh organic post used one provider request`,
+  );
+  const observation = {
+    key,
+    cycle,
+    elapsedMs: Math.round(startedAt - start),
+    providerRequests: hits(),
+    classifiedAndHiddenMs: Math.round(performance.now() - startedAt),
+  };
+  return { observation, selector };
+}
+
+async function waitVisible(feed, until, selector, label) {
+  await until(
+    () =>
+      feed.evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    return Boolean(node && !node.hidden && !node.inert && !node.hasAttribute('aria-hidden') && node.getBoundingClientRect().height > 0);
+  })()`),
+    label,
+  );
+}
+
+async function checkReloadFromJobs({ page, until, fixture, message }) {
+  const feed = await openFeed(page, until, JOBS_URL);
+  try {
+    await message({ type: 'SET_ENABLED', enabled: true });
+    const beforeTransition = fixture.counters().requests;
+    await feed.evaluate(
+      `history.pushState(null, '', ${JSON.stringify(FEED_URL)})`,
+    );
+    await delay(CYCLE_MS);
+    assert.equal(await feed.evaluate('location.href'), FEED_URL);
+    assert.equal(
+      fixture.counters().requests,
+      beforeTransition,
+      'Route transition leaves the unmatched document inactive',
+    );
+    assert.equal(
+      await feed.evaluate(
+        `Boolean(document.querySelector(${JSON.stringify(OWNED)}))`,
+      ),
+      false,
+    );
+
+    await feed.send('Page.reload');
+    await until(
+      () =>
+        feed.evaluate(
+          `Boolean(document.querySelector(${JSON.stringify(PLACEHOLDER)}))`,
+        ),
+      'normal reload on the home feed starts filtering',
+    );
+    const { observation } = await classifyProbe({
+      key: 'routeReload',
+      cycle: 0,
+      feed,
+      fixture,
+      until,
+      start: performance.now(),
+    });
+    return {
+      from: '/jobs/',
+      to: '/feed/',
+      transitionObservationMs: CYCLE_MS,
+      requestsBeforeReload: 0,
+      freshPostRequestsAfterReload: observation.providerRequests,
+      classifiedAndHiddenMs: observation.classifiedAndHiddenMs,
+    };
+  } finally {
+    try {
+      await message({ type: 'SET_ENABLED', enabled: false });
+    } finally {
+      await feed.close();
+    }
+  }
+}
+
+export async function runFeedSoak({
+  id,
+  page,
+  until,
+  fixture,
+  minutes,
+  baseline,
+  trace,
+  routeSmoke,
+}) {
+  const manifest = JSON.parse(
+    await readFile(join(fixture.unpacked, 'manifest.json'), 'utf8'),
+  );
+  const manager = await page('chrome://extensions');
+  await until(
+    () =>
+      manager.evaluate(
+        'typeof chrome.developerPrivate?.addHostPermission === "function"',
+      ),
+    'disposable profile permission manager',
+  );
+  await manager.evaluate(
+    `chrome.developerPrivate.addHostPermission(${JSON.stringify(id)}, 'https://api.typesafe.ai/*')`,
+  );
+  await manager.close();
+  const options = await page(`chrome-extension://${id}/options.html`);
+  async function message(request) {
+    const reply = await options.evaluate(
+      `chrome.runtime.sendMessage({ ...${JSON.stringify(request)}, requestId: crypto.randomUUID(), protocolVersion: 1 })`,
+    );
+    assert(
+      reply && reply.type !== 'ERROR',
+      `${request.type}: ${reply?.error?.code}`,
+    );
+    return reply;
+  }
+  await until(
+    () => options.evaluate('Boolean(document.querySelector(".ci-category"))'),
+    'packaged options ready',
+  );
+  await message({
+    type: 'SET_PROVIDER',
+    provider: 'typesafe',
+    model: 'jev-1.14.0',
+  });
+  const permission = await options.send('Runtime.evaluate', {
+    expression:
+      "chrome.permissions.request({origins:['https://api.typesafe.ai/*']})",
+    userGesture: true,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  assert.equal(
+    permission.result.value,
+    true,
+    'Disposable profile grants the synthetic API origin',
+  );
+  await message({
+    type: 'SET_CREDENTIAL',
+    provider: 'typesafe',
+    credential: 'synthetic-soak-key',
+  });
+  const { settings } = await message({ type: 'GET_SETTINGS' });
+  await message({
+    type: 'SET_PREFERENCES',
+    preferences: {
+      categoryModes: { ...settings.categoryModes, technical_content: 'hide' },
+      languages: settings.languages,
+      dailyRequestLimit: 100000,
+      estimatedCostCap: null,
+    },
+  });
+  await message({
+    type: 'SET_CONSENT',
+    consent: {
+      version: '1',
+      provider: 'typesafe',
+      recipientId: 'https://api.typesafe.ai',
+      status: 'granted',
+      timestamp: Date.now(),
+      dataClasses: ['post_text', 'classification_instructions'],
+    },
+  });
+  const feed = await openFeed(page, until);
+  const disabled = await measure(feed);
+  await feed.evaluate(`(() => {
+    window.soakTiming = { count: 0, longestMs: 0, scopeCounts: {} };
+    const record = entries => {
+      for (const task of entries) {
+        ++window.soakTiming.count;
+        window.soakTiming.longestMs = Math.max(window.soakTiming.longestMs, task.duration);
+        window.soakTiming.scopeCounts[task.name] = (window.soakTiming.scopeCounts[task.name] ?? 0) + 1;
+      }
+    };
+    const observer = new PerformanceObserver(list => record(list.getEntries()));
+    observer.observe({type:'longtask'});
+    window.finishSoakTiming = () => {
+      record(observer.takeRecords());
+      observer.disconnect();
+      return window.soakTiming;
+    };
+  })()`);
+  assert.equal(fixture.counters().requests, 0);
+  await message({ type: 'SET_ENABLED', enabled: true });
+  await until(
+    () =>
+      feed.evaluate(
+        `Boolean(document.querySelector(${JSON.stringify(PLACEHOLDER)}))`,
+      ),
+    'first classified organic post',
+  );
+  const activeScroll = await trace('active', () => scrollSample(feed));
+  assert.deepEqual(
+    activeScroll.viewport,
+    baseline.viewport,
+    'Matched viewport',
+  );
+  const initial = await measure(feed);
+  const durationMs = minutes * 60000;
+  const start = performance.now();
+  const checkpoints = [];
+  const milestones = [0.25, 0.5, 0.75];
+  let halfTime;
+  async function checkpoint(key, cycle) {
+    const { observation, selector } = await classifyProbe({
+      key,
+      cycle,
+      feed,
+      fixture,
+      until,
+      start,
+    });
+    const revealStartedAt = performance.now();
+    await feed.evaluate(
+      `document.querySelector(${JSON.stringify(selector)}).previousElementSibling.shadowRoot.querySelector('button').click()`,
+    );
+    await waitVisible(feed, until, selector, `${key} probe restored by Show`);
+    checkpoints.push({
+      ...observation,
+      restoredBy: 'show',
+      restoreMs: Math.round(performance.now() - revealStartedAt),
+    });
+  }
+  let cycles = 0;
+  await checkpoint('start', cycles);
+  while (performance.now() - start < durationMs) {
+    if ((performance.now() - start) / durationMs >= milestones[0]) {
+      const milestone = milestones.shift();
+      await checkpoint(`pct${milestone * 100}`, cycles);
+      if (milestone === 0.5) halfTime = await measure(feed);
+    }
+    await feed.evaluate(`(() => {
+      const feed = document.querySelector('[role=feed]');
+      const card = feed.querySelector('article:not(:has(${SPONSORED}))');
+      const reused = ${cycles % 2 === 0} ? card : document.createElement('article');
+      if (reused !== card) { reused.className = card.className; card.remove(); }
+      reused.setAttribute('data-urn', 'urn:li:activity:${20000 + cycles}');
+      const text = document.createElement('div');
+      text.className = 'update-components-text';
+      text.textContent = 'Synthetic organic compiler project recycled ${cycles}';
+      reused.replaceChildren(text);
+      feed.appendChild(reused);
+      scrollTo(0, document.documentElement.scrollHeight * ${(cycles % 40) / 39});
+    })()`);
+    ++cycles;
+    await delay(CYCLE_MS);
+  }
+  const elapsedMs = Math.round(performance.now() - start);
+  const late = await classifyProbe({
+    key: 'end',
+    cycle: cycles,
+    feed,
+    fixture,
+    until,
+    start,
+  });
+  const active = await measure(feed);
+  const pauseStartedAt = performance.now();
+  await message({ type: 'SET_ENABLED', enabled: false });
+  await until(
+    () =>
+      feed.evaluate(
+        `!document.querySelector(${JSON.stringify(`article[hidden],${OWNED}`)})`,
+      ),
+    'pause restores recycled feed',
+  );
+  await waitVisible(feed, until, late.selector, 'late probe restored by Pause');
+  const pauseMs = Math.round(performance.now() - pauseStartedAt);
+  checkpoints.push({
+    ...late.observation,
+    restoredBy: 'pause',
+    restoreMs: pauseMs,
+  });
+  const requestsAtPause = fixture.counters().requests;
+  await delay(CYCLE_MS);
+  const final = await measure(feed);
+  assert.deepEqual(final.feed, {
+    articles: ARTICLE_COUNT,
+    sponsored: ARTICLE_COUNT / 10,
+    hidden: 0,
+    owned: 0,
+  });
+  const counts = fixture.counters();
+  assert.equal(counts.unexpectedRequests, 0, 'Unexpected fixture traffic');
+  assert.equal(counts.requests, requestsAtPause, 'No new requests after Pause');
+  if (minutes >= 30)
+    assert.equal(checkpoints.length, 5, 'Every timed liveness probe ran');
+  const pageLongTasks = await feed.evaluate('window.finishSoakTiming()');
+  await feed.close();
+  const routeRecovery =
+    routeSmoke &&
+    (await checkReloadFromJobs({ page, until, fixture, message }));
+  assert.equal(
+    fixture.counters().unexpectedRequests,
+    0,
+    'Unexpected route fixture traffic',
+  );
+  return {
+    version: manifest.version,
+    sourceZipSha256: fixture.sourceZipSha256,
+    host: {
+      os: `${platform()} ${release()}`,
+      cpu: cpus()[0]?.model,
+      memoryBytes: totalmem(),
+    },
+    minutes,
+    elapsedMs,
+    cycles,
+    ...counts,
+    checkpoints,
+    scrollComparison: { baseline, active: activeScroll },
+    pageLongTasks,
+    disabled,
+    initial,
+    halfTime,
+    active,
+    afterPause: final,
+    ...(routeRecovery ? { routeRecovery } : {}),
+  };
+}

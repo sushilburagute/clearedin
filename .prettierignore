@@ -8,5 +8,6 @@ coverage/
 .release/
 # Pre-existing user-owned release artifacts are not source formatting inputs.
 artifacts/
+experiments/browser-feasibility/results/
 # Existing planning docs retain their authored tables; docs:check validates links/fences.
 docs/

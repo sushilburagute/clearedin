@@ -1,6 +1,6 @@
 {
   "family": "chrome",
-  "timestamp": "2026-11-21T04:47:32.711Z",
+  "timestamp": "2026-12-08T03:56:11.370Z",
   "checks": [
     {
       "name": "packaged WXT extension loaded",
@@ -11,7 +11,7 @@
       "passed": true
     },
     {
-      "name": "credential entry is unavailable in the development build",
+      "name": "credential entry waits for provider selection and host permission",
       "passed": true
     },
     {
@@ -43,7 +43,7 @@
   "upgrade": {
     "from": "0.1.0",
     "to": "0.1.1",
-    "sourceZipSha256": "4beeb7811bec5925001eabb043f65857bf93ba944b1959b26af434aa49da7a40"
+    "sourceZipSha256": "f078419d6a5171c295e38297de1d6bb879ce401c96341a93ea4491c3bb37c78d"
   },
-  "version": "Chrome/157.0.8103.80"
+  "version": "Chrome/158.0.8127.108"
 }

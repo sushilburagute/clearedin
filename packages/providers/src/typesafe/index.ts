@@ -2,6 +2,7 @@ import {
   ClassificationInputSchema,
   ClassificationResultSchema,
   MAX_PROVIDER_RESPONSE_BYTES,
+  ProviderCredentialSchema,
   REMOTE_CATEGORY_IDS,
   type ClassifierAdapter,
   type ErrorCode,
@@ -125,8 +126,10 @@ export function createTypeSafeAdapter(
       if (context.model !== TYPESAFE_MODEL)
         throw new TypeSafeProviderError('unsupported_model');
       if (context.signal.aborted) throw new TypeSafeProviderError('cancelled');
-      if (!context.credential.trim() || /[\r\n]/.test(context.credential))
+      if (!context.credential.trim())
         throw new TypeSafeProviderError('credential_required');
+      if (!ProviderCredentialSchema.safeParse(context.credential).success)
+        throw new TypeSafeProviderError('invalid_credential');
       const base = {
         schemaVersion: 1 as const,
         requestId: input.requestId,

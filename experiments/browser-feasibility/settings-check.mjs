@@ -41,7 +41,7 @@ export async function checkSettings(openOptions, until, check, upgrade) {
   await until(
     () =>
       evaluate(
-        "document.querySelector('.ci-feedback')?.textContent.includes('saved')",
+        "[...document.querySelectorAll('.ci-feedback')].some(status => status.textContent.includes('Rules and limits saved'))",
       ),
     'settings saved',
   );
@@ -74,7 +74,7 @@ export async function checkSettings(openOptions, until, check, upgrade) {
   await until(
     () =>
       evaluate(
-        "document.querySelector('.ci-feedback')?.textContent.includes('cleared')",
+        "[...document.querySelectorAll('.ci-feedback')].some(status => status.textContent.includes('Local extension data cleared'))",
       ),
     'settings cleared',
   );

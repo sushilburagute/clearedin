@@ -1,4 +1,5 @@
 import {
+  ProviderCredentialSchema,
   ProviderIdSchema,
   type BrowserPorts,
   type CredentialStore,
@@ -30,18 +31,14 @@ export function createCredentialStore(
   async function readCredential(provider: ProviderId): Promise<string | null> {
     const value = await session().get(key(provider));
     if (value === null || value === undefined) return null;
-    if (typeof value !== 'string' || value.length === 0 || value.length > 4096)
-      throw new StorageError('storage_unavailable');
-    return value;
+    const parsed = ProviderCredentialSchema.safeParse(value);
+    if (!parsed.success) throw new StorageError('storage_unavailable');
+    return parsed.data;
   }
   const store: CredentialStore = {
     get: (provider) => context.run(() => readCredential(provider)),
     set(provider, credential, expectedGeneration) {
-      if (
-        typeof credential !== 'string' ||
-        credential.length === 0 ||
-        credential.length > 4096
-      ) {
+      if (!ProviderCredentialSchema.safeParse(credential).success) {
         return Promise.reject(new StorageError('invalid_credential'));
       }
       return context.run(async () => {

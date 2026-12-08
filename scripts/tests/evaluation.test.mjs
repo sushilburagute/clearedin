@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { REMOTE_CATEGORY_IDS } from '../../packages/contracts/src/primitives.ts';
 import {
   evaluate,
   proportion,
@@ -38,6 +40,18 @@ const metadata = {
   hardware: 'fixture',
   annotators: ['fixture-a', 'fixture-b'],
 };
+const version2Metadata = {
+  ...metadata,
+  schemaVersion: 2,
+  corpusVersion: 'fixture-1',
+  preferenceProfileVersion: 'profile-1',
+  resultOrigin: 'fixture',
+};
+function runEvaluation(input, output) {
+  return spawnSync(process.execPath, ['scripts/evaluate.mjs', input, output], {
+    encoding: 'utf8',
+  });
+}
 test('undefined precision and recall cannot pass with no hides or positives', () => {
   const data = { ...metadata, rows: [] };
   const report = evaluate([], ['job_posting']);
@@ -132,6 +146,49 @@ test('an all-test dataset cannot pass the calibration split requirement', () => 
   );
 });
 
+test('perfect point estimates still require adequate confidence bounds', () => {
+  const heldOut = [
+    ...Array.from({ length: 30 }, () => row),
+    ...Array.from({ length: 170 }, () => ({
+      ...row,
+      labels: [],
+      predictions: [],
+      expectedHidden: false,
+      actualHidden: false,
+    })),
+  ];
+  const data = {
+    rows: [
+      ...heldOut,
+      ...Array.from({ length: 300 }, () => ({ ...row, split: 'development' })),
+    ],
+  };
+  const report = evaluate(heldOut, ['job_posting']);
+  assert.equal(report.hidePrecision.value, 1);
+  assert.equal(report.falseHideRate.value, 0);
+  assert.deepEqual(qualityGates(data, report, ['job_posting']), [
+    'Hide precision 95% lower bound below 95% or undefined',
+    'False-hide rate 95% upper bound above 2% or undefined',
+  ]);
+});
+
+test('version 2 requires frozen corpus, preference profile, and outcome origin', () => {
+  assert.deepEqual(
+    validateEvaluation({ ...version2Metadata, rows: [row] }, ['job_posting']),
+    [],
+  );
+  assert.deepEqual(
+    validateEvaluation({ ...metadata, schemaVersion: 2, rows: [row] }, [
+      'job_posting',
+    ]),
+    [
+      'Missing metadata: corpusVersion',
+      'Missing metadata: preferenceProfileVersion',
+      'Expected result origin: fixture or provider-run',
+    ],
+  );
+});
+
 test('the CLI preserves input files and includes only declared report metadata', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'clearedin-evaluation-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -145,16 +202,69 @@ test('the CLI preserves input files and includes only declared report metadata',
   });
   await writeFile(input, source);
   await link(input, alias);
-  const run = (destination) =>
-    spawnSync(process.execPath, ['scripts/evaluate.mjs', input, destination], {
-      encoding: 'utf8',
-    });
-  assert.equal(run(alias).status, 1);
+  assert.equal(runEvaluation(input, alias).status, 1);
   assert.equal(await readFile(input, 'utf8'), source);
-  const result = run(output);
+  const result = runEvaluation(input, output);
   assert.equal(result.status, 2, result.stderr);
-  assert.deepEqual(
-    JSON.parse(await readFile(output, 'utf8')).metadata,
-    metadata,
-  );
+  const report = JSON.parse(await readFile(output, 'utf8'));
+  assert.deepEqual(report.metadata, metadata);
+  assert.deepEqual(report.evidence, {
+    inputSha256: createHash('sha256').update(source).digest('hex'),
+    resultOrigin: 'legacy-unrecorded',
+  });
+});
+
+test('the CLI distinguishes fixture output from recorded provider outcomes after numerical success', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'clearedin-evaluation-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'report.json');
+  const rows = Array.from({ length: 500 }, (_, index) => {
+    const expectedHidden = index < 100;
+    const split = index < 350 ? 'test' : 'development';
+    return {
+      ...row,
+      id: `row-${index}`,
+      split,
+      templateGroup: split,
+      labels: expectedHidden ? REMOTE_CATEGORY_IDS : [],
+      predictions: expectedHidden ? REMOTE_CATEGORY_IDS : [],
+      expectedHidden,
+      actualHidden: expectedHidden,
+    };
+  });
+
+  for (const [inputMetadata, exitCode, status] of [
+    [version2Metadata, 2, 'fixture'],
+    [
+      { ...version2Metadata, resultOrigin: 'provider-run' },
+      0,
+      'passed-numeric-gates-only',
+    ],
+    [metadata, 0, 'passed-numeric-gates-only'],
+  ]) {
+    await writeFile(input, JSON.stringify({ ...inputMetadata, rows }));
+    const result = runEvaluation(input, output);
+    assert.equal(result.status, exitCode, result.stderr);
+    const report = JSON.parse(await readFile(output, 'utf8'));
+    assert.equal(report.status, status);
+    assert.deepEqual(report.failures, []);
+    assert.equal(report.report.samples, 350);
+    assert.equal(
+      report.evidence.resultOrigin,
+      inputMetadata.resultOrigin ?? 'legacy-unrecorded',
+    );
+  }
+});
+
+test('the CLI omits invalid source text from JSON parse errors', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'clearedin-evaluation-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'report.json');
+  await writeFile(input, 'private post text');
+  const result = runEvaluation(input, output);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'Evaluation input is not valid JSON.');
+  await assert.rejects(readFile(output), { code: 'ENOENT' });
 });

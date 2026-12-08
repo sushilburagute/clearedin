@@ -21,6 +21,12 @@ const BATCH_SIZE = 20;
 const SCAN_BATCH = 200;
 const MAX_PENDING = 100;
 
+type IntersectionPort = Pick<
+  IntersectionObserver,
+  'observe' | 'unobserve' | 'disconnect'
+> &
+  Partial<Pick<IntersectionObserver, 'takeRecords'>>;
+
 export interface ObserverPorts {
   mutation(
     callback: MutationCallback,
@@ -28,7 +34,7 @@ export interface ObserverPorts {
   intersection(
     callback: IntersectionObserverCallback,
     options: IntersectionObserverInit,
-  ): Pick<IntersectionObserver, 'observe' | 'unobserve' | 'disconnect'>;
+  ): IntersectionPort;
 }
 
 export interface AdapterOptions {
@@ -72,13 +78,14 @@ export function createLinkedInAdapter(
   let root: Element | null = null;
   let callbacks: ExtractionCallbacks | null = null;
   let mutation: ReturnType<ObserverPorts['mutation']> | null = null;
-  let intersection: ReturnType<ObserverPorts['intersection']> | null = null;
+  let intersection: IntersectionPort | null = null;
   let generation = 0;
   let instance = 0;
   let observation = 0;
   let route = '';
   let healthy = false;
   let suspended = false;
+  let needsPruning = false;
   let cancelBatch: (() => void) | null = null;
   let cancelPoll: (() => void) | null = null;
   let releaseListeners = () => {};
@@ -87,8 +94,11 @@ export function createLinkedInAdapter(
   const states = new Map<Element, State>();
   const placeholderPosts = new WeakMap<Element, Element>();
   let reveals = new WeakMap<Element, string>();
-  const candidates = new Set<Element>();
-  const visibleCandidates = new Set<Element>();
+  // Link discovery to the host DOM and let the browser track its geometry.
+  // Only the bounded state map and work queues keep strong JS references.
+  let candidates = new WeakSet<Element>();
+  let visibleCandidates = new WeakSet<Element>();
+  const viewportPending = new Set<Element>();
   const pending = new Set<Element>();
   const scanRoots: Element[] = [];
   let walker: TreeWalker | null = null;
@@ -135,12 +145,25 @@ export function createLinkedInAdapter(
   function remove(state: State) {
     restore(state);
     withdraw(state);
-    intersection?.unobserve(state.node);
-    candidates.delete(state.node);
-    visibleCandidates.delete(state.node);
     states.delete(state.node);
     if (!state.node.isConnected || !root?.contains(state.node))
       reveals.delete(state.node);
+  }
+  function unobserve(node: Element) {
+    if (!candidates.delete(node)) return;
+    visibleCandidates.delete(node);
+    viewportPending.delete(node);
+    const state = states.get(node);
+    if (state) remove(state);
+    intersection?.unobserve(node);
+    if (!node.isConnected || !root?.contains(node)) reveals.delete(node);
+  }
+  function clearCandidates() {
+    intersection?.disconnect();
+    intersection?.takeRecords?.();
+    candidates = new WeakSet();
+    visibleCandidates = new WeakSet();
+    viewportPending.clear();
   }
   function stop() {
     cancelBatch?.();
@@ -149,7 +172,7 @@ export function createLinkedInAdapter(
     cancelPoll = null;
     mutation?.disconnect();
     mutation = null;
-    intersection?.disconnect();
+    clearCandidates();
     intersection = null;
     releaseListeners();
     releaseListeners = () => {};
@@ -157,11 +180,10 @@ export function createLinkedInAdapter(
     focusTimers.clear();
     for (const state of states.values()) remove(state);
     reveals = new WeakMap();
-    candidates.clear();
-    visibleCandidates.clear();
     pending.clear();
     scanRoots.length = 0;
     walker = null;
+    needsPruning = false;
     liveRegion?.remove();
     liveRegion = null;
     reportHealth(false);
@@ -169,16 +191,10 @@ export function createLinkedInAdapter(
     callbacks = null;
   }
   function validRoute(): boolean {
-    if (
-      !root ||
-      !root.isConnected ||
-      url().href !== route ||
-      !supportsFeedRoute(url())
-    ) {
-      if (root) stop();
-      return false;
-    }
-    return true;
+    if (!root) return false;
+    if (root.isConnected && url().href === route) return true;
+    stop();
+    return false;
   }
   function signatureNodes(node: Element): Element[] {
     return Array.from(
@@ -261,19 +277,35 @@ export function createLinkedInAdapter(
     }
     return false;
   }
+  function makeRoom(): boolean {
+    if (states.size < MAX_TRACKED) return true;
+    for (const state of states.values()) {
+      const active = state.node.ownerDocument.activeElement;
+      if (
+        state.visible ||
+        focused(state) ||
+        state.rendered?.placeholder.contains(active)
+      )
+        continue;
+      remove(state);
+      return true;
+    }
+    return false;
+  }
   function refresh(node: Element): State | null {
     const old = states.get(node);
+    // Discovery already validated the container. Only read its text once it
+    // intersects, while continuing to revalidate existing states on mutation.
+    if (!old && !visibleCandidates.has(node)) return null;
     if (!canRead(node)) {
       if (old) remove(old);
       return null;
     }
-    // Discover containers first. Read text and hash only after visibility/lookahead
-    // confirmation; existing states still refresh to restore reused hidden nodes.
-    if (!old && !visibleCandidates.has(node)) return null;
     if (excludedSponsored(node)) {
       if (old) remove(old);
       return null;
     }
+    if (!old && !makeRoom()) return null;
     const content = extractPostContent(node);
     if (!content) {
       if (old) remove(old);
@@ -292,7 +324,6 @@ export function createLinkedInAdapter(
       (!!samePost && old.revealed) || reveals.get(node) === sourceKey(node);
     const visible = old?.visible ?? visibleCandidates.has(node);
     if (old) remove(old);
-    if (states.size >= MAX_TRACKED) return null;
     const state: State = {
       node: node as HTMLElement,
       sourceId,
@@ -311,9 +342,6 @@ export function createLinkedInAdapter(
       pending: null,
     };
     states.set(node, state);
-    candidates.add(node);
-    if (visible) visibleCandidates.add(node);
-    intersection?.observe(node);
     void digest(content.digestInput)
       .then((contentDigest) => {
         if (!validRoute() || states.get(node) !== state) return;
@@ -371,30 +399,50 @@ export function createLinkedInAdapter(
   }
   function overflow() {
     reportHealth(false);
-    for (const state of states.values()) restore(state);
+    clearCandidates();
+    for (const state of states.values()) remove(state);
     pending.clear();
     scanRoots.length = 0;
     walker = null;
+    needsPruning = false;
   }
   function requestBatch() {
     if (!suspended && !cancelBatch && root) cancelBatch = schedule(batch, 32);
   }
-  function pruneCandidates() {
-    for (const node of candidates)
-      if (!canRead(node)) {
-        const state = states.get(node);
-        if (state) remove(state);
-        else {
-          intersection?.unobserve(node);
-          candidates.delete(node);
-          visibleCandidates.delete(node);
-        }
+  function pruneStates() {
+    for (const state of states.values()) {
+      if (
+        !root?.contains(state.node) ||
+        !state.node.isConnected ||
+        !state.node.matches(SELECTORS.post)
+      )
+        unobserve(state.node);
+      else if (
+        (state.visible || state.rendered || state.pending) &&
+        !canRead(state.node)
+      )
+        remove(state);
+    }
+  }
+  function refreshViewport() {
+    let processed = 0;
+    for (const node of viewportPending) {
+      viewportPending.delete(node);
+      if (visibleCandidates.has(node)) {
+        const current = refresh(node);
+        if (current) emit(current);
       }
+      if (++processed >= BATCH_SIZE) break;
+    }
   }
   function batch() {
     cancelBatch = null;
     if (suspended || !validRoute()) return;
-    pruneCandidates();
+    if (needsPruning) {
+      needsPruning = false;
+      pruneStates();
+    }
+    refreshViewport();
     let scanned = 0;
     // Let the pending queue drain before advancing the walker. Advancing through
     // a full queue would permanently skip posts already present in long feeds.
@@ -405,9 +453,10 @@ export function createLinkedInAdapter(
     ) {
       if (!walker) {
         const start = scanRoots.shift()!;
-        if (owned(start) || !root?.contains(start)) continue;
+        if (owned(start)) continue;
         walker = start.ownerDocument.createTreeWalker(start, 1);
-        if (start.matches(SELECTORS.post)) pending.add(start);
+        if (candidates.has(start) || start.matches(SELECTORS.post))
+          pending.add(start);
         continue;
       }
       const next = walker.nextNode() as Element | null;
@@ -415,23 +464,29 @@ export function createLinkedInAdapter(
         walker = null;
         continue;
       }
-      if (!owned(next) && next.matches(SELECTORS.post)) pending.add(next);
+      if (
+        !owned(next) &&
+        (candidates.has(next) || next.matches(SELECTORS.post))
+      )
+        pending.add(next);
     }
     let processed = 0;
     for (const node of pending) {
       pending.delete(node);
       if (
-        canRead(node) &&
-        !candidates.has(node) &&
-        candidates.size < MAX_TRACKED
-      ) {
+        !root?.contains(node) ||
+        !node.isConnected ||
+        !node.matches(SELECTORS.post)
+      )
+        unobserve(node);
+      else if (!candidates.has(node) && canRead(node)) {
         candidates.add(node);
         intersection?.observe(node);
-      }
-      if (candidates.has(node) || states.has(node)) refresh(node);
+      } else if (candidates.has(node)) refresh(node);
       if (++processed >= BATCH_SIZE) break;
     }
-    if (pending.size || scanRoots.length || walker) requestBatch();
+    if (pending.size || viewportPending.size || scanRoots.length || walker)
+      requestBatch();
   }
   function find(identity: PostIdentity): State | null {
     if (
@@ -540,11 +595,12 @@ export function createLinkedInAdapter(
       root = nextRoot;
       suspended = false;
       callbacks = nextCallbacks;
-      route = url().href;
+      const currentUrl = url();
+      route = currentUrl.href;
       const realm = root.ownerDocument.defaultView;
       if (
         signal.aborted ||
-        !supportsFeedRoute(url()) ||
+        !supportsFeedRoute(currentUrl) ||
         !root.matches(SELECTORS.feed) ||
         !root.closest('main') ||
         !root.isConnected
@@ -591,6 +647,7 @@ export function createLinkedInAdapter(
             states.get(target!)?.rendered
           )
             continue;
+          needsPruning = true;
           if (record.type === 'childList') {
             if (
               record.addedNodes.length + record.removedNodes.length >
@@ -602,36 +659,40 @@ export function createLinkedInAdapter(
             for (const added of record.addedNodes)
               if (added.nodeType === 1 && !owned(added))
                 addScan(added as Element);
+            for (const removed of record.removedNodes)
+              if (removed.nodeType === 1 && !owned(removed))
+                addScan(removed as Element);
           }
           const post = target?.closest(SELECTORS.post);
           if (post) enqueue(post);
-          // Removal and identity-attribute loss must also refresh existing states.
-          if (target && states.has(target)) enqueue(target);
+          // The host can remove the card class before the next intersection.
+          if (target && target !== post && candidates.has(target))
+            enqueue(target);
         }
-        requestBatch();
+        if (needsPruning) requestBatch();
       });
       const height = Math.max(1, realm?.innerHeight ?? 800);
       intersection = ports.intersection(
         (entries) => {
           if (suspended || !validRoute()) return;
-          if (entries.length > MAX_TRACKED) {
-            overflow();
-            return;
-          }
           for (const entry of entries) {
             const node = placeholderPosts.get(entry.target) ?? entry.target;
             if (!candidates.has(node)) continue;
             const state = states.get(node);
             if ((state?.rendered?.placeholder ?? node) !== entry.target)
               continue;
-            if (entry.isIntersecting) visibleCandidates.add(node);
-            else visibleCandidates.delete(node);
             if (state) state.visible = entry.isIntersecting;
             if (entry.isIntersecting) {
-              const current = refresh(node);
-              if (current) emit(current);
-            } else if (state) withdraw(state);
+              visibleCandidates.add(node);
+              if (viewportPending.size < MAX_TRACKED) viewportPending.add(node);
+            } else {
+              visibleCandidates.delete(node);
+              viewportPending.delete(node);
+              if (state) withdraw(state);
+            }
           }
+          refreshViewport();
+          if (viewportPending.size) requestBatch();
         },
         { root: null, rootMargin: `${height}px 0px`, threshold: 0 },
       );
@@ -668,7 +729,10 @@ export function createLinkedInAdapter(
       };
       const poll = () => {
         if (!validRoute()) return;
-        if (!suspended) pruneCandidates();
+        if (!suspended) {
+          needsPruning = false;
+          pruneStates();
+        }
         cancelPoll = schedule(poll, 500);
       };
       cancelPoll = schedule(poll, 500);
@@ -699,14 +763,13 @@ export function createLinkedInAdapter(
       pending.clear();
       scanRoots.length = 0;
       walker = null;
+      needsPruning = false;
       if (liveRegion) {
         liveRegion.remove();
         liveRegion.textContent = '';
       }
+      clearCandidates();
       for (const state of states.values()) remove(state);
-      for (const node of candidates) intersection?.unobserve(node);
-      candidates.clear();
-      visibleCandidates.clear();
     },
     dispose: stop,
   };

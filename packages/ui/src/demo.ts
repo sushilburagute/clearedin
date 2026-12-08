@@ -1,6 +1,7 @@
 import {
   createDefaultSettings,
-  PreferencesSchema,
+  applyPreferencesPatch,
+  PreferencesPatchSchema,
   SettingsSchema,
   type OptionsClient,
   type OptionsRequest,
@@ -117,10 +118,10 @@ export function createDemoSession(): {
           };
           break;
         case 'SET_PREFERENCES':
-          settings = {
-            ...settings,
-            ...PreferencesSchema.parse(request.preferences),
-          };
+          settings = applyPreferencesPatch(
+            settings,
+            PreferencesPatchSchema.parse(request.preferences),
+          );
           reply = { ...base, type: 'ACK', enablementGeneration: generation };
           break;
         case 'SET_CONSENT':

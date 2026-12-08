@@ -148,6 +148,52 @@ function setup() {
 }
 
 describe('live home-feed broker', () => {
+  it('reports a configured cost cap that blocks unpriced requests and recovers when cleared', async () => {
+    const h = setup();
+    await h.enable();
+    await h.send('SET_PREFERENCES', {
+      preferences: {
+        ...h.preferences,
+        estimatedCostCap: { amount: 2, currency: 'USD' },
+      },
+    });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: {
+        enabled: true,
+        state: 'limited',
+        error: { code: 'estimated_cost_limit' },
+      },
+    });
+    await h.send('SET_PREFERENCES', { preferences: h.preferences });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: true, state: 'ready', error: null },
+    });
+  });
+  it('exports only allowlisted provider failure details and clears them on reset', async () => {
+    const h = setup();
+    await h.configure();
+    h.classify.mockRejectedValueOnce(new Error('rate_limited'));
+    h.classify.mockRejectedValueOnce(
+      new Error('untrusted provider response with private content'),
+    );
+    await h.send('TEST_PROVIDER_CONNECTION');
+    await h.send('TEST_PROVIDER_CONNECTION');
+    const exported = await h.send('EXPORT_DIAGNOSTICS');
+    if (exported.type !== 'DIAGNOSTICS')
+      throw new Error('expected diagnostics');
+    expect(exported.diagnostics.events).toEqual(
+      ['rate_limited', 'internal_error'].map((code) => ({
+        timestamp: expect.any(Number),
+        code,
+        provider: config.provider,
+        model: config.model,
+      })),
+    );
+    await h.send('CLEAR_DATA');
+    expect(await h.send('EXPORT_DIAGNOSTICS')).toMatchObject({
+      diagnostics: { events: [] },
+    });
+  });
   it('requires the chosen host and matching disclosure; synthetic and feed requests share the spending limit', async () => {
     const h = setup();
     await h.send('SET_PROVIDER', {
@@ -270,6 +316,81 @@ describe('live home-feed broker', () => {
       status: { enabled: false, consentGranted: false },
     });
   });
+
+  it.each([
+    {
+      name: 'daily request limit',
+      preferences: { dailyRequestLimit: 1 },
+      error: 'daily_limit',
+    },
+    {
+      name: 'estimated cost cap',
+      preferences: { estimatedCostCap: { amount: 1, currency: 'USD' } },
+      error: 'estimated_cost_limit',
+    },
+    {
+      name: 'last remote hide rule',
+      preferences: { categoryModes: createDefaultSettings().categoryModes },
+      error: 'not_enabled',
+    },
+  ])('stops pending feed work when changing the $name', async (change) => {
+    const h = setup();
+    const enablementGeneration = await h.enable();
+    const started = deferred<AbortSignal>();
+    const finish = deferred<void>();
+    h.classify.mockImplementationOnce(async (input, ctx) => {
+      started.resolve(ctx.signal);
+      await finish.promise;
+      return answer(input);
+    });
+    const pending = h.send(
+      'CLASSIFY_POST',
+      { post, enablementGeneration },
+      feed,
+    );
+    const signal = await started.promise;
+    const preferences = { ...h.preferences, ...change.preferences };
+    const saved = await h.send('SET_PREFERENCES', { preferences });
+    expect(saved).toMatchObject({
+      type: 'ACK',
+      enablementGeneration: enablementGeneration + 1,
+    });
+    expect(signal.aborted).toBe(true);
+    expect(await pending).toMatchObject({ error: { code: 'cancelled' } });
+    finish.resolve();
+
+    expect(
+      await h.send(
+        'CLASSIFY_POST',
+        { post, enablementGeneration: enablementGeneration + 1 },
+        feed,
+      ),
+    ).toMatchObject({ error: { code: change.error } });
+    expect(h.classify).toHaveBeenCalledTimes(2); // Connection test and one feed call.
+  });
+
+  it('reuses an already classified post after changing only its spending limits', async () => {
+    const h = setup();
+    const enablementGeneration = await h.enable();
+    expect(
+      await h.send('CLASSIFY_POST', { post, enablementGeneration }, feed),
+    ).toMatchObject({ type: 'CLASSIFICATION_RESULT' });
+
+    const saved = await h.send('SET_PREFERENCES', {
+      preferences: { ...h.preferences, dailyRequestLimit: 1 },
+    });
+    if (saved.type !== 'ACK') throw new Error('saving preferences failed');
+
+    expect(
+      await h.send(
+        'CLASSIFY_POST',
+        { post, enablementGeneration: saved.enablementGeneration },
+        feed,
+      ),
+    ).toMatchObject({ type: 'CLASSIFICATION_RESULT' });
+    expect(h.classify).toHaveBeenCalledTimes(2);
+  });
+
   it('cancels a pending connection test on changing the key and ignores its late success', async () => {
     const h = setup();
     await h.configure();
@@ -288,6 +409,23 @@ describe('live home-feed broker', () => {
     expect(await test).toMatchObject({
       type: 'ERROR',
       error: { code: 'cancelled' },
+    });
+  });
+
+  it('rejects an invalid replacement key without changing the configured account', async () => {
+    const h = setup();
+    const enablementGeneration = await h.enable();
+    expect(
+      await h.send('SET_CREDENTIAL', {
+        provider: config.provider,
+        credential: ' ',
+      }),
+    ).toMatchObject({ error: { code: 'invalid_credential' } });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: true, consentGranted: true, enablementGeneration },
+    });
+    expect(h.fixture.snapshot().session).toEqual({
+      'clearedin.credential.openai': 'synthetic-secret',
     });
   });
 

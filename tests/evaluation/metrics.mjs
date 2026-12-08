@@ -91,14 +91,27 @@ export const metadataFields = [
   'browser',
   'hardware',
 ];
+export const version2MetadataFields = [
+  'corpusVersion',
+  'preferenceProfileVersion',
+];
 
 export function validateEvaluation(data, categories) {
   const issues = [];
-  if (data?.schemaVersion !== 1 || !Array.isArray(data.rows))
+  if (![1, 2].includes(data?.schemaVersion) || !Array.isArray(data.rows))
     return ['Expected versioned evaluation input with rows'];
-  for (const field of metadataFields)
+  const fields =
+    data.schemaVersion === 2
+      ? [...metadataFields, ...version2MetadataFields]
+      : metadataFields;
+  for (const field of fields)
     if (typeof data[field] !== 'string' || !data[field].trim())
       issues.push(`Missing metadata: ${field}`);
+  if (
+    data.schemaVersion === 2 &&
+    !['fixture', 'provider-run'].includes(data.resultOrigin)
+  )
+    issues.push('Expected result origin: fixture or provider-run');
   if (
     !Array.isArray(data.annotators) ||
     data.annotators.length !== 2 ||
@@ -124,7 +137,7 @@ export function validateEvaluation(data, categories) {
       issues.push('Each row requires a split and template/source group');
     const split = groups.get(group);
     if (split && split !== row.split)
-      issues.push(`Template/source leakage: ${group}`);
+      issues.push('Template/source leakage between development and test');
     groups.set(group, row.split);
     if (typeof row.adjudicated !== 'boolean' || !row.adjudicated)
       issues.push('Unadjudicated example');
@@ -158,14 +171,16 @@ export function qualityGates(data, report, categories) {
     failures.push('A separate development split is required for calibration');
   if (data.rows.length < 500 || report.samples < 200)
     failures.push('Need at least 500 total examples and 200 held-out examples');
-  if (report.hidePrecision.value === null || report.hidePrecision.value < 0.95)
-    failures.push('Hide precision below 95% or undefined');
-  if (report.falseHideRate.value === null || report.falseHideRate.value > 0.02)
-    failures.push('False-hide rate above 2% or undefined');
+  if ((report.hidePrecision.interval95?.[0] ?? 0) < 0.95)
+    failures.push('Hide precision 95% lower bound below 95% or undefined');
+  if ((report.falseHideRate.interval95?.[1] ?? 1) > 0.02)
+    failures.push('False-hide rate 95% upper bound above 2% or undefined');
   for (const id of categories) {
     const recall = report.categoryRecall[id];
-    if (recall.denominator < 30 || recall.value === null || recall.value < 0.8)
-      failures.push(`Insufficient positives or recall below 80%: ${id}`);
+    if (recall.denominator < 30 || (recall.interval95?.[0] ?? 0) < 0.8)
+      failures.push(
+        `Insufficient positives or recall 95% lower bound below 80%: ${id}`,
+      );
   }
   return failures;
 }

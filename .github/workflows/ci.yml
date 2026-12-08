@@ -19,6 +19,10 @@ jobs:
           version: 12.4.1
           run_install: false
       - run: pnpm install --frozen-lockfile
+      - name: Check high and critical dependency advisories
+        run: |
+          pnpm audit --audit-level high
+          pnpm --dir scripts/amo audit --audit-level high
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
@@ -32,6 +36,8 @@ jobs:
             pnpm site:check
           done
       - run: pnpm docs:check
+      - name: Validate release decisions and evidence references
+        run: node scripts/check-release.mjs --validate-only
       # Integration builds the site, and each packaging command builds its browser target.
       - run: pnpm package:chrome
       - run: pnpm package:firefox

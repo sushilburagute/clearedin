@@ -18,7 +18,9 @@ pnpm release:check
 
 The browser archives are under `apps/extension/.output/`. The static site is in `apps/website/dist/`. Artifact checks compare each browser ZIP with the inspected build. Release preparation archives every tracked file at the recorded commit, including the workspace packages, lockfiles, dotfiles and build instructions. WXT's extension-only source ZIP is disabled.
 
-`.release/inventory.json` identifies the commit and gives SHA-256 hashes for the archives and source files. The verifier extracts the source ZIP to a fresh temporary directory, installs its frozen dependencies, builds both targets, and requires the delivered and rebuilt ZIPs to match byte for byte. CI retains the inventory, rebuild results and Mozilla validator report with the development bundle. The gate checker exits 2 while a decision is pending or failed. An accepted tag and release-owner signoff are still outstanding.
+`.release/inventory.json` records the commit, website build environment and SHA-256 hashes for the archives and source files. Run the verifier from the candidate commit. It checks the inventory and every archived source file against the checked-out Git commit before installing frozen dependencies in a temporary directory. It rebuilds both browser ZIPs byte for byte and compares the path and digest of every website file. CI retains the inventory, rebuild results and Mozilla validator report with the development bundle.
+
+CI validates all 11 release decisions and their evidence references. Both an approval and a waiver require a named owner and a repository evidence file. Run `pnpm release:check` for the publication decision. It exits 2 while any decision is pending or failed. An accepted tag and release-owner signoff are still outstanding.
 
 Reviewers building directly from the source ZIP can use the commands, asset files and privacy explanations in the [store reviewer notes](store-review.md).
 

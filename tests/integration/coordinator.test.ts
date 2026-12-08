@@ -157,17 +157,22 @@ describe('classification coordinator with synthetic inference', () => {
   it('hashes text independently instead of trusting local identity for cache hits', async () => {
     const { coordinator, storage, post, generation, classify } = await setup();
     const snapshot = await storage.settings.read();
-    await storage.settings.write(
+    const updated = await storage.settings.write(
       { ...snapshot.settings, dailyRequestLimit: 2 },
       generation,
     );
-    const first = await coordinator.classify('one', 'one', post, generation);
+    const first = await coordinator.classify(
+      'one',
+      'one',
+      post,
+      updated.enablementGeneration,
+    );
     const other = createSyntheticInput('motivational-story');
     const second = await coordinator.classify(
       'two',
       'two',
       { ...post, text: other.text },
-      generation,
+      updated.enablementGeneration,
     );
     expect(first.categories[0]!.id).toBe('engagement_bait');
     expect(second.categories[0]!.id).toBe('motivational_story');

@@ -36,6 +36,12 @@ export const ExtractionCompletenessSchema = z.enum(['complete', 'partial']);
 export const RequestIdSchema = z.string().min(1).max(128);
 export const VersionSchema = z.string().min(1).max(64);
 export const ModelIdSchema = z.string().min(1).max(128);
+// The reviewed APIs use header tokens made up of visible ASCII characters.
+export const ProviderCredentialSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .regex(/^[!-~]+$/);
 export const GenerationSchema = z
   .number()
   .int()

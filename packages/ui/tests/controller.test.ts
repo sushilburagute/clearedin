@@ -438,6 +438,31 @@ describe('options controller using frozen transport', () => {
     expect(controller.getSnapshot().status?.dailyRequestsUsed).toBe(5);
   });
 
+  it('reloads a cap-only preference update with an otherwise identical public status', async () => {
+    const h = await setup();
+    const estimatedCostCap = { amount: 5, currency: 'USD' };
+    await h.session.client.send({
+      protocolVersion: 1,
+      requestId: 'cap-update',
+      type: 'SET_PREFERENCES',
+      preferences: { estimatedCostCap },
+    });
+    for (const listener of h.listeners) {
+      listener({
+        protocolVersion: 1,
+        requestId: 'cap-update',
+        type: 'STATUS_CHANGED',
+        status: h.controller.getSnapshot().status!,
+        preferencesChanged: true,
+      });
+    }
+    await vi.waitFor(() =>
+      expect(h.controller.getSnapshot().settings?.estimatedCostCap).toEqual(
+        estimatedCostCap,
+      ),
+    );
+  });
+
   it('releases subscriptions and ignores late replies after dispose', async () => {
     const h = await setup();
     expect(h.listeners.size).toBe(1);

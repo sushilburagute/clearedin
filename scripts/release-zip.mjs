@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+
+export async function unpackZip(bytes, directory) {
+  const entries = zipEntries(bytes);
+  for (const [name, content] of entries) {
+    const file = path.join(directory, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, content, { flag: 'wx' });
+  }
+  return entries;
+}
+
+export async function websiteArchive(directory) {
+  const names = await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const files = names
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path
+        .relative(directory, path.join(entry.parentPath, entry.name))
+        .replaceAll('\\', '/'),
+    )
+    .sort();
+  assert(
+    files.includes('index.html') && files.includes('robots.txt'),
+    'Build the website before packaging',
+  );
+  return zip(
+    await Promise.all(
+      files.map(async (name) => ({
+        name,
+        bytes: await readFile(path.join(directory, name)),
+      })),
+    ),
+  );
+}
 
 function crc32(bytes) {
   let crc = 0xffffffff;

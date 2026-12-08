@@ -30,6 +30,48 @@ for (const file of files) {
     html.match(/<script\b[^>]*\bsrc="\/tag-manager\.js"/g) ?? [];
   assert.equal(analyticsScripts.length, production ? 1 : 0, file);
   const { document } = parseHTML(html);
+  const inlineScripts = document.querySelectorAll('script:not([src])');
+  if (production && file === 'index.html') {
+    assert.equal(inlineScripts.length, 1);
+    assert.equal(inlineScripts[0].type, 'application/ld+json');
+    assert.deepEqual(JSON.parse(inlineScripts[0].textContent), {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'ClearedIn',
+      url: site + '/',
+    });
+  } else {
+    assert.equal(inlineScripts.length, 0, file);
+  }
+  assert.ok(document.querySelector('link[rel="icon"][sizes="128x128"]'));
+  if (file === 'index.html') {
+    const photo = document.querySelector('.recruit-image img');
+    const preloads = document.querySelectorAll(
+      'link[rel="preload"][imagesrcset]',
+    );
+    assert.equal(preloads.length, 1);
+    const [preload] = preloads;
+    assert.ok(
+      photo && preload,
+      'The studio image must be present in the initial HTML.',
+    );
+    assert.equal(preload.getAttribute('fetchpriority'), 'high');
+    assert.equal(preload.getAttribute('media'), '(width > 700px)');
+    assert.equal(photo.getAttribute('loading'), 'eager');
+    assert.equal(photo.getAttribute('fetchPriority'), 'low');
+    assert.equal(
+      preload.getAttribute('imagesrcset'),
+      photo.getAttribute('srcSet'),
+    );
+    assert.equal(
+      preload.getAttribute('imagesizes'),
+      photo.getAttribute('sizes'),
+    );
+    for (const source of preload.getAttribute('imagesrcset').split(',')) {
+      const [url] = source.trim().split(' ');
+      assert.ok(fs.existsSync(new URL(url.slice(1), root)), url);
+    }
+  }
   const meta = (name) =>
     document
       .querySelector(`meta[property="${name}"], meta[name="${name}"]`)
@@ -93,8 +135,8 @@ for (const file of files) {
       assert.equal(settings.size, 0);
     }
   }
-  // Inline executable scripts and style blocks would be blocked by public/_headers.
-  assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc=)[^>]*>|<style\b/i);
+  // Inline style blocks would be blocked by public/_headers.
+  assert.doesNotMatch(html, /<style\b/i);
   assert.doesNotMatch(html, /type="password"|api[_-]?key/i);
   for (const [, href] of html.matchAll(/href="(\/[^"#]*)"/g)) {
     const target = href.endsWith('/') ? `${href}index.html` : href;
@@ -132,6 +174,11 @@ for (const file of scripts) {
     js,
     /api\.openai\.com|api\.anthropic\.com|api\.typesafe|XMLHttpRequest|\bfetch\s*\(|WebSocket|localStorage/,
   );
+}
+for (const file of fs.readdirSync(new URL('_astro/', root))) {
+  if (!file.endsWith('.css')) continue;
+  const css = fs.readFileSync(new URL(`_astro/${file}`, root), 'utf8');
+  assert.doesNotMatch(css, /\.ci-app\b/, 'Website ships only shared UI tokens');
 }
 console.log(
   `Website static checks passed: ${files.length} pages, internal links, metadata and offline bundle.`,

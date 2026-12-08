@@ -38,9 +38,10 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
   let mutationCallback: MutationCallback;
   let intersectionCallback: IntersectionObserverCallback;
   const mutationDisconnect = vi.fn();
-  const intersectionDisconnect = vi.fn();
-  const observe = vi.fn();
-  const unobserve = vi.fn();
+  const observedTargets = new Set<Element>();
+  const intersectionDisconnect = vi.fn(() => observedTargets.clear());
+  const observe = vi.fn((target: Element) => observedTargets.add(target));
+  const unobserve = vi.fn((target: Element) => observedTargets.delete(target));
   const posts: ExtractedPost[] = [];
   const removed: PostIdentity[] = [];
   const reveal = vi.fn();
@@ -82,21 +83,22 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
   });
   const abort = new AbortController();
   const stop = adapter.observe(root, callbacks, abort.signal);
-  function intersect(node = post, isIntersecting = true) {
+  function intersectBatch(
+    stubs: Array<{ target: Element; isIntersecting: boolean }>,
+  ) {
     intersectionCallback(
-      [
-        {
-          target: node,
-          isIntersecting,
-        } as unknown as IntersectionObserverEntry,
-      ],
+      stubs as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     );
+  }
+  function intersect(node = post, isIntersecting = true) {
+    intersectBatch([{ target: node, isIntersecting }]);
   }
   function mutate(
     target: Node = post,
     type: MutationRecord['type'] = 'characterData',
     addedNodes: Node[] = [],
+    removedNodes: Node[] = [],
   ) {
     mutationCallback(
       [
@@ -104,7 +106,7 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
           target,
           type,
           addedNodes,
-          removedNodes: [],
+          removedNodes,
         } as unknown as MutationRecord,
       ],
       {} as MutationObserver,
@@ -134,9 +136,11 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
     health,
     observe,
     unobserve,
+    observedTargets,
     mutationDisconnect,
     intersectionDisconnect,
     intersect,
+    intersectBatch,
     mutate,
     flush,
     start,
@@ -151,6 +155,7 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('feed extraction', () => {
@@ -264,7 +269,7 @@ describe('feed extraction', () => {
 });
 
 describe('lifecycle, identity and reversible rendering', () => {
-  it('registers each of 200 existing posts across bounded discovery batches', async () => {
+  it('registers all 200 existing posts without rereading the style of already-observed cards', async () => {
     const cards = Array.from(
       { length: 200 },
       (_, i) =>
@@ -273,10 +278,134 @@ describe('lifecycle, identity and reversible rendering', () => {
     const h = harness(
       `<html><body><main><div role="feed">${cards}</div></main></body></html>`,
     );
-    await vi.advanceTimersByTimeAsync(2000);
+    const readStyle = vi.fn((element: HTMLElement) => element.style);
+    vi.stubGlobal('getComputedStyle', readStyle);
+    // Finish discovery before the first periodic pruning check.
+    await vi.advanceTimersByTimeAsync(400);
     const observed = new Set(h.observe.mock.calls.map(([node]) => node));
-    for (const article of h.root.querySelectorAll('article'))
+    for (const article of h.root.querySelectorAll('article')) {
       expect(observed.has(article)).toBe(true);
+      expect(
+        readStyle.mock.calls.filter(([node]) => node === article),
+      ).toHaveLength(1);
+    }
+    h.stop();
+  });
+  it('filters append-only feeds past 250 cards and rediscovers earlier cards on return', async () => {
+    const card = (i: number) =>
+      `<article class="feed-shared-update-v2" data-urn="urn:li:activity:${i}"><div class="update-components-text">Synthetic post ${i}</div></article>`;
+    const h = harness(
+      `<html><body><main><div role="feed">${Array.from({ length: 240 }, (_, i) => card(i)).join('')}</div></main></body></html>`,
+    );
+    await vi.advanceTimersByTimeAsync(800);
+    const tail = h.document.createElement('section');
+    tail.innerHTML = Array.from({ length: 90 }, (_, i) => card(i + 240)).join(
+      '',
+    );
+    h.root.append(tail);
+    h.mutate(h.root, 'childList', [tail]);
+    await vi.advanceTimersByTimeAsync(400);
+    const cards = Array.from(h.root.querySelectorAll<HTMLElement>('article'));
+    expect(h.observedTargets.size).toBe(cards.length);
+    expect(h.posts).toHaveLength(0);
+
+    for (let i = 0; i < cards.length; i++) {
+      const post = cards[i]!;
+      h.intersect(post);
+      await Promise.resolve();
+      const event = h.posts.at(-1)!;
+      expect(event.text).toBe(`Synthetic post ${i}`);
+      h.intersect(post);
+      expect(h.posts).toHaveLength(i + 1);
+      if (i === 0) {
+        h.adapter.apply(event.identity, hide);
+        expect(post.hidden).toBe(true);
+        const replacement = h.root.querySelector<HTMLElement>(
+          '[data-clearedin-owned="placeholder"]',
+        )!;
+        h.intersect(replacement, false);
+      } else {
+        if (i === 1) h.adapter.reveal(event.identity);
+        h.intersect(post, false);
+      }
+    }
+
+    // Capacity eviction restores an offscreen collapse and retires its handle.
+    const original = h.posts[0]!.identity;
+    expect(cards[0]!.hidden).toBe(false);
+    h.adapter.apply(original, hide);
+    expect(cards[0]!.hidden).toBe(false);
+    h.intersect(cards[0]!);
+    await Promise.resolve();
+    const returned = h.posts.at(-1)!.identity;
+    expect(returned.nodeGeneration).not.toBe(original.nodeGeneration);
+    h.adapter.apply(returned, hide);
+    expect(cards[0]!.hidden).toBe(true);
+
+    // An explicitly revealed card stays visible across state eviction.
+    h.intersect(cards[1]!);
+    await Promise.resolve();
+    const returnedRevealed = h.posts.at(-1)!;
+    expect(returnedRevealed.text).toBe('Synthetic post 1');
+    expect(returnedRevealed.identity.nodeGeneration).not.toBe(
+      h.posts[1]!.identity.nodeGeneration,
+    );
+    h.adapter.apply(returnedRevealed.identity, hide);
+    expect(cards[1]!.hidden).toBe(false);
+    h.adapter.restoreAll();
+    expect(cards[0]!.hidden).toBe(false);
+    expect(h.observedTargets.size).toBe(0);
+    h.stop();
+  });
+  it('unregisters offscreen descendants when the host detaches an entire feed section', async () => {
+    const h = harness();
+    const section = h.document.createElement('section');
+    const copy = h.post.cloneNode(true) as HTMLElement;
+    section.append(copy);
+    h.root.append(section);
+    h.mutate(h.root, 'childList', [section]);
+    await h.flush();
+    expect(h.observedTargets.has(copy)).toBe(true);
+    expect(h.posts).toHaveLength(0);
+    section.remove();
+    h.mutate(h.root, 'childList', [], [section]);
+    await h.flush();
+    expect(h.observedTargets.has(copy)).toBe(false);
+    expect(h.observedTargets.has(h.post)).toBe(true);
+    h.intersect(copy);
+    await h.flush();
+    expect(h.posts).toHaveLength(0);
+    h.stop();
+    expect(h.observedTargets.size).toBe(0);
+  });
+  it('handles native intersection batches larger than the state cap and reads visible cards in slices', async () => {
+    const cards = Array.from(
+      { length: 300 },
+      (_, i) =>
+        `<article class="feed-shared-update-v2" data-urn="urn:li:activity:${i}"><div class="update-components-text">Synthetic post ${i}</div></article>`,
+    ).join('');
+    const digest = vi.fn(async (input: string) =>
+      createHash('sha256').update(input).digest('hex'),
+    );
+    const h = harness(
+      `<html><body><main><div role="feed">${cards}</div></main></body></html>`,
+      { digest },
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    const nodes = [...h.root.querySelectorAll('article')];
+    h.intersectBatch(
+      nodes.map((target, index) => ({
+        target,
+        isIntersecting: index >= 255,
+      })),
+    );
+    expect(digest).toHaveBeenCalledTimes(20);
+    await h.flush();
+    expect(digest).toHaveBeenCalledTimes(40);
+    await h.flush();
+    expect(digest).toHaveBeenCalledTimes(45);
+    expect(h.posts).toHaveLength(45);
+    expect(h.health).toEqual([true]);
     h.stop();
   });
   it('skips marked advertisements before hashing and publishing live content', async () => {

@@ -34,12 +34,20 @@ const samples = [
 ] as const;
 const photo = await getImage({
   src: studioPhoto,
-  widths: [384, 640, 960],
+  width: 400,
+  widths: [240, 400, 600, 800, studioPhoto.width],
   format: 'webp',
   quality: 72,
 });
+// Match the referral card's image column. Only wider layouts preload it.
+const photoSizes =
+  '(max-width: 700px) calc(53vw - 32px), (max-width: 1200px) 33vw, 390px';
 const props: StudioProps = {
-  image: { src: photo.src, srcSet: photo.srcSet.attribute },
+  image: {
+    src: photo.src,
+    srcSet: photo.srcSet.attribute,
+    sizes: photoSizes,
+  },
   posts: samples.map(([id, category, icon, author, role]) => ({
     id,
     category,
@@ -62,6 +70,15 @@ const page = createElement(Studio, props);
   description="ClearedIn filters your desktop LinkedIn home feed by category. Try hiding engagement bait and protecting job postings on fictional posts, then explore the development extension."
   page={page}
 >
+  <link
+    slot="head"
+    rel="preload"
+    as="image"
+    media="(width > 700px)"
+    imagesrcset={photo.srcSet.attribute}
+    imagesizes={photoSizes}
+    fetchpriority="high"
+  />
   <script>
     import { mountStudio } from '../studio';
     mountStudio(document);

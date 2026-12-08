@@ -1,4 +1,5 @@
 import {
+  REMOTE_CATEGORY_IDS,
   createDefaultSettings,
   type SettingsStore,
   type SettingsSnapshot,
@@ -28,9 +29,25 @@ export function createSettingsStore(context: StorageContext): SettingsStore {
         const consentChanged =
           JSON.stringify(previous.settings.consent) !==
           JSON.stringify(parsed.consent);
+        const limitsChanged =
+          previous.settings.dailyRequestLimit !== parsed.dailyRequestLimit ||
+          previous.settings.estimatedCostCap?.amount !==
+            parsed.estimatedCostCap?.amount ||
+          previous.settings.estimatedCostCap?.currency !==
+            parsed.estimatedCostCap?.currency;
+        const removesRemoteFiltering =
+          previous.settings.enabled &&
+          REMOTE_CATEGORY_IDS.some(
+            (id) => previous.settings.categoryModes[id] === 'hide',
+          ) &&
+          REMOTE_CATEGORY_IDS.every(
+            (id) => parsed.categoryModes[id] !== 'hide',
+          );
         const invalidates =
           configurationChanged ||
           consentChanged ||
+          limitsChanged ||
+          removesRemoteFiltering ||
           previous.settings.enabled !== parsed.enabled;
         const snapshot: SettingsSnapshot = {
           settings: parsed,
