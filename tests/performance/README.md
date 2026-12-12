@@ -30,6 +30,19 @@ Add `--ads-smoke` to save **Ads → Hide** in the packaged extension settings af
 
 The fixture reports concurrent HTTP requests at the provider boundary. Internal scheduler and classification-cache high-water marks, retained-object attribution and live provider timing require separate measurements. Retain the report with its trace files for reproduction.
 
+Run `node experiments/browser-feasibility/assess-soak.mjs <report.json>` with both raw trace files beside the original report. The [assessor](../../experiments/browser-feasibility/assess-soak.mjs) verifies trace hashes, viewport parity, checkpoint progression, request counts and restoration. It identifies the main renderer by the 120-frame scroll and checks for content-script activity only during filtering. Ambiguous or incomplete evidence fails validation. Exit code 2 flags a missed timing target, page long task, active scroll task over 50 ms or net listener growth for investigation. A clean run covers these samples only.
+
+### December 12, 2026 ? sustained Chrome run after compact history
+
+[Measured report and trace digests](../../experiments/browser-feasibility/evidence/chrome-feed-soak-dec12.json) for merged commit `2b2b002`, ZIP SHA-256 `a8009951309237fdcab372c10492bcaf44673dc73f932237ca08a1f03560cbe3`. Windows 10.0.26300, i7-13650HX, 23.7 GiB, Chrome 158.0.8127.108, 764 ? 485 at DPR 1, Node 24.22.3. Run with `--soak --route-smoke --ads-smoke` and no duration or history override. The provider was a local deterministic fixture. The later toolbar and focus changes were outside this build.
+
+- In 30 minutes, 3,513 feed cycles produced 3,672 simulated requests, at most one in flight and zero unexpected requests. Each checkpoint made one request. Classification took 104, 218, 107, 109 and 107 ms. Show took 5, 9, 7 and 5 ms. Final Pause restored all 200 posts in 29 ms.
+- The reload took 336 ms and the 120-node burst took 874 ms. Both met the 2 s target that the December 8 run missed. The new burst revealed in 3 ms. The separate Ads-only check made zero provider requests and passed reveal, correction, Pause, Resume and reset.
+- Matched scroll p95 frame intervals were 6.2 ms both times. The baseline had one 72.8 ms maximum frame interval. The active maximum was 6.6 ms. The longest renderer task was 0.890 ms across 748 tasks before installation and 1.046 ms across 1,723 tasks while filtering. Neither trace had a task over 50 ms. The sustained page observer also recorded no long tasks.
+- Six feed listeners remained before enabling and after Pause, with zero extension-owned nodes after Pause. Used heap grew by 819,744 bytes. Inspect retained objects in a repeat run before concluding that memory is stable. The full traces stay local because they include browser process metadata.
+
+These are individual observations on one machine. They do not establish classification p95, explain the timing change by themselves or qualify a signed build.
+
 ### December 12, 2026 — request history after a worker restart
 
 Set `CLEAREDIN_ROUTE_HISTORY=3000` and `CLEAREDIN_SOAK_MINUTES=0.05` and run `node experiments/browser-feasibility/browser-runner.mjs chrome --soak --route-smoke --ads-smoke`. After Pause, the disposable fixture seeds the requested number of synthetic reservations, stops the worker and checks the count through public status before the route probe. Leave the history variable unset for a normal soak.
