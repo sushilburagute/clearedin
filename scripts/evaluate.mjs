@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { REMOTE_CATEGORY_IDS } from '../packages/contracts/src/primitives.ts';
 import {
+  hidden,
+  joinObservations,
+  pinnedProvider,
+  preflight,
+} from '../tests/evaluation/annotations.mjs';
+import {
   evaluate,
   validateEvaluation,
   qualityGates,
@@ -20,14 +26,21 @@ async function sameFile(input, output) {
   }
 }
 
-async function main(input, output) {
-  if (!input || !output) {
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+async function main(args) {
+  const preparing = args[0] === '--preflight';
+  const [input, output, reviewPath] = preparing ? args.slice(1) : args;
+  if (!input || !output || args.length > 3) {
     console.error(
-      'Usage: pnpm evaluate <independently-labelled-input.json> <report.json>',
+      'Usage: pnpm evaluate --preflight <review.json> <summary.json>\n       pnpm evaluate <input.json> <report.json> [review.json]',
     );
     return 2;
   }
-  if (await sameFile(input, output)) {
+  if (
+    (await sameFile(input, output)) ||
+    (reviewPath && (await sameFile(reviewPath, output)))
+  ) {
     console.error(
       'Choose a separate output file to preserve the evaluation input.',
     );
@@ -35,12 +48,59 @@ async function main(input, output) {
   }
 
   const source = await readFile(input);
+  const reviewSource = preparing
+    ? source
+    : reviewPath
+      ? await readFile(reviewPath)
+      : null;
   let data;
+  let review;
   try {
     data = JSON.parse(source.toString('utf8'));
+    if (reviewSource) review = JSON.parse(reviewSource.toString('utf8'));
   } catch {
     console.error('Evaluation input is not valid JSON.');
     return 1;
+  }
+  if (!preparing && (data?.schemaVersion === 3) !== Boolean(reviewSource)) {
+    console.error('Supply a separate frozen review for version 3 inputs only.');
+    return 1;
+  }
+  let annotationEvidence;
+  if (reviewSource) {
+    const prepared = preflight(review);
+    if (prepared.issues.length) {
+      console.error(prepared.issues.join('\n'));
+      return 1;
+    }
+    const reviewSha256 = hash(reviewSource);
+    annotationEvidence = { reviewSha256, ...prepared.summary };
+    if (preparing) {
+      const status = prepared.failures.length
+        ? 'insufficient-samples'
+        : 'sample-counts-met';
+      await writeFile(
+        output,
+        JSON.stringify(
+          {
+            status,
+            ...annotationEvidence,
+            failures: prepared.failures,
+            note: 'Counts only. Verify independent labeling, source diversity, and the frozen configuration before recording predictions.',
+          },
+          null,
+          2,
+        ) + '\n',
+      );
+      console.log(`Annotation preflight written (${status}).`);
+      return prepared.failures.length ? 2 : 0;
+    }
+    const joined = joinObservations(data, review, prepared, reviewSha256);
+    if (joined.issues.length) {
+      console.error(joined.issues.join('\n'));
+      return 1;
+    }
+    data = joined.data;
   }
   const issues = validateEvaluation(data, REMOTE_CATEGORY_IDS);
   if (issues.length) {
@@ -52,9 +112,20 @@ async function main(input, output) {
     data.rows.filter((row) => row.split === 'test'),
     REMOTE_CATEGORY_IDS,
   );
-  const failures = qualityGates(data, report, REMOTE_CATEGORY_IDS);
+  const failures = qualityGates(review ?? data, report, REMOTE_CATEGORY_IDS);
+  if (data.resultOrigin === 'provider-run' && report.attempts === 0)
+    failures.push('A recorded provider run requires provider attempts');
+  if (
+    review &&
+    data.rows.some(
+      (row) => row.actualHidden && !hidden(row.predictions, review),
+    )
+  )
+    failures.push(
+      'An observed hide conflicts with the frozen remote rules or predictions',
+    );
   const fields = ['schemaVersion', ...metadataFields, 'annotators'];
-  if (data.schemaVersion === 2)
+  if (data.schemaVersion >= 2)
     fields.push(...version2MetadataFields, 'resultOrigin');
   const metadata = Object.fromEntries(
     fields.map((field) => [field, data[field]]),
@@ -62,17 +133,22 @@ async function main(input, output) {
   const origin = metadata.resultOrigin ?? 'legacy-unrecorded';
   const status = failures.length
     ? 'failed'
-    : origin === 'fixture'
-      ? 'fixture'
-      : 'passed-numeric-gates-only';
+    : origin !== 'provider-run'
+      ? origin
+      : !pinnedProvider(data)
+        ? 'unrecognized-provider-or-model'
+        : !annotationEvidence
+          ? 'unbound-review'
+          : 'passed-numeric-gates-only';
   await writeFile(
     output,
     JSON.stringify(
       {
         metadata,
         evidence: {
-          inputSha256: createHash('sha256').update(source).digest('hex'),
+          inputSha256: hash(source),
           resultOrigin: origin,
+          ...(annotationEvidence && { annotations: annotationEvidence }),
         },
         report,
         failures,
@@ -89,4 +165,10 @@ async function main(input, output) {
   return status === 'passed-numeric-gates-only' ? 0 : 2;
 }
 
-process.exitCode = await main(...process.argv.slice(2, 4));
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  if (!error.code) throw error;
+  console.error('Could not read the input or write the evaluation report.');
+  process.exitCode = 1;
+}

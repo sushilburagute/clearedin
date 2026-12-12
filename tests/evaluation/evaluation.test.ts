@@ -96,6 +96,26 @@ describe('measurement accounting', () => {
     expect(
       assessQuality(summarize(rows), ['job_posting'], 'adjudicated-live'),
     ).toBe('pending');
+    expect(assessQuality(summarize(rows), [], 'adjudicated-live')).toBe(
+      'pending',
+    );
+    // Twenty out of twenty clears the Wilson recall bound but still falls
+    // short of the required 30 held-out positives for this category.
+    const sparse = summarize(
+      rows.map((row, i) =>
+        i < 20
+          ? {
+              ...row,
+              expectedLabels: ['job_posting'],
+              predictedLabels: ['job_posting'],
+            }
+          : row,
+      ),
+    );
+    expect(sparse.recall.job_posting!.interval95![0]).toBeGreaterThan(0.8);
+    expect(assessQuality(sparse, ['job_posting'], 'adjudicated-live')).toBe(
+      'pending',
+    );
   });
   it('rejects invalid measurements', () => {
     expect(() => summarize([{ ...sample, latencyMs: NaN }])).toThrow();
