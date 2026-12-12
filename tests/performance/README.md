@@ -12,6 +12,14 @@ Run controlled network assertions before consent, during filtering, after withdr
 
 Every result needs expected/actual values, sample size, environment, repro, severity and owning component. Missing matrix cells stay pending.
 
+## Request history and recovery
+
+Up to 256 retained reservations use the original v1 records. A larger write uses a v2 JSON tuple list with one shared time zone. Both formats are validated on load and preserve request IDs, day, cost, reconciliation and generation. Same-day refusals no longer rewrite an unchanged ledger. Crossing a day boundary still persists the watermark.
+
+Keep both readers in any higher-version recovery build. Older builds reject v2 history and cannot safely resume provider work. Never clear the ledger to work around a downgrade because that erases request accounting.
+
+For a short regression check, set `CLEAREDIN_ROUTE_HISTORY=3000` and `CLEAREDIN_SOAK_MINUTES=0.05`, then use the packaged Chrome command below with `--route-smoke --ads-smoke`. The disposable fixture seeds the paused ledger, restarts the worker and verifies its daily count. This is a latency preflight. Repeat the full soak for release qualification.
+
 ## Packaged Chrome soak
 
 From the root, run `pnpm package:chrome`, then `node experiments/browser-feasibility/browser-runner.mjs chrome --soak`. The runner unpacks the sole Chrome ZIP into a disposable profile, records its SHA-256 and confines both the feed and the fake TypeSafe provider to one local HTTPS fixture. The 30-minute timer starts after warm-up. Set `CLEAREDIN_SOAK_MINUTES=0.05` for a three-second preflight. Add `--route-smoke` to test entering `/feed/` from a `/jobs/` document and classifying a fresh post after a normal reload. This check also inserts 120 unrelated nodes in one child-list mutation, appends a fresh post, and verifies its provider request, hide and Show behavior. A second fresh post must hide and then return when paused. After Pause, the fixture must contain 200 visible posts, including all 20 sponsored posts, with no extension-owned nodes left.

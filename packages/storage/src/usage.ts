@@ -75,6 +75,29 @@ function money(value: unknown): MoneyAmount | null {
   if (!parsed.success) throw new StorageError('unsupported_schema');
   return parsed.data;
 }
+// Large histories otherwise transfer thousands of browser storage objects on
+// every reservation. Keep small records readable and every write atomic.
+function storedLedger(ledger: Ledger) {
+  if (ledger.entries.length <= 256) return ledger;
+  const entries = ledger.entries.map((entry) => [
+    entry.requestId,
+    entry.provider,
+    entry.accountingDay,
+    entry.reservedAt,
+    entry.enablementGeneration,
+    entry.estimatedCost,
+    entry.reconciled,
+  ]);
+  return { ...ledger, schemaVersion: 2, entries: JSON.stringify(entries) };
+}
+function expandEntries(value: unknown): unknown {
+  if (typeof value !== 'string') throw new StorageError('unsupported_schema');
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new StorageError('unsupported_schema');
+  }
+}
 function parseLedger(value: unknown): Ledger {
   const record = object(value, [
     'schemaVersion',
@@ -82,13 +105,15 @@ function parseLedger(value: unknown): Ledger {
     'highWater',
     'entries',
   ]);
+  const rawEntries =
+    record.schemaVersion === 2 ? expandEntries(record.entries) : record.entries;
   if (
-    record.schemaVersion !== 1 ||
+    (record.schemaVersion !== 1 && record.schemaVersion !== 2) ||
     typeof record.timeZone !== 'string' ||
     record.timeZone.length > 64 ||
     !TimestampSchema.safeParse(record.highWater).success ||
-    !Array.isArray(record.entries) ||
-    record.entries.length > 200_000
+    !Array.isArray(rawEntries) ||
+    rawEntries.length > 200_000
   ) {
     throw new StorageError('unsupported_schema');
   }
@@ -98,7 +123,30 @@ function parseLedger(value: unknown): Ledger {
     throw new StorageError('unsupported_schema');
   }
   const seen = new Set<string>();
-  const entries = record.entries.map((value): Entry => {
+  const entries = rawEntries.map((value): Entry => {
+    if (record.schemaVersion === 2) {
+      if (!Array.isArray(value) || value.length !== 7)
+        throw new StorageError('unsupported_schema');
+      const [
+        requestId,
+        provider,
+        accountingDay,
+        reservedAt,
+        enablementGeneration,
+        estimatedCost,
+        reconciled,
+      ] = value;
+      value = {
+        requestId,
+        provider,
+        accountingDay,
+        timeZone: record.timeZone,
+        reservedAt,
+        enablementGeneration,
+        estimatedCost,
+        reconciled,
+      };
+    }
     const entry = object(value, [
       'requestId',
       'provider',
@@ -186,11 +234,11 @@ export function createUsageStore(
       (entry) => entry.accountingDay >= previous,
     );
     // Persist every day transition, including on reads. Within a day only
-    // reservations, refusals and actual cost changes need a durable write.
+    // reservations and actual cost changes need a durable write.
     const current = ledger;
     async function finish(write = false) {
       if (write || changed || day !== before || size !== current.entries.length)
-        await context.local.set(USAGE_KEY, current);
+        await context.local.set(USAGE_KEY, storedLedger(current));
       ledgers.set(context, current);
     }
     return { ledger, day, finish };
@@ -265,19 +313,19 @@ export function createUsageStore(
         const today = ledger.entries.filter(
           (entry) => entry.accountingDay === day,
         );
-        // Also persist the clock watermark on refusals; a clock rollback cannot
-        // cause a second reset after a worker restart.
+        // Refusals add no entry. finish still persists day transitions so a
+        // clock rollback cannot cause a second reset after a worker restart.
         if (
           ledger.entries.some((entry) => entry.requestId === captured.requestId)
         ) {
-          await finish(true);
+          await finish();
           return {
             accepted: false,
             error: { code: 'invalid_request', retryable: false },
           } as const;
         }
         if (today.length >= captured.dailyRequestLimit) {
-          await finish(true);
+          await finish();
           return {
             accepted: false,
             error: { code: 'daily_limit', retryable: false },
@@ -285,7 +333,7 @@ export function createUsageStore(
         }
         const cap = captured.estimatedCostCap;
         const estimate = captured.requestCostEstimate;
-        const used = total(today);
+        const used = cap && total(today);
         if (
           cap &&
           (!estimate ||
@@ -293,7 +341,7 @@ export function createUsageStore(
             (today.length > 0 && (!used || used.currency !== cap.currency)) ||
             estimate.amount + (used?.amount ?? 0) > cap.amount)
         ) {
-          await finish(true);
+          await finish();
           return {
             accepted: false,
             error: { code: 'estimated_cost_limit', retryable: false },
