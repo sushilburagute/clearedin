@@ -19,6 +19,25 @@ For packaged release testing, use the [accessibility protocol](../tests/accessib
 
 For an explicitly authorized live smoke check, use the adapter’s fixed synthetic request. The [Jev test](../packages/providers/src/typesafe/tests/live.test.ts) requires `CLEAREDIN_LIVE_TYPESAFE=1` and a securely supplied `TYPESAFE_API_KEY`. The [OpenAI](../packages/providers/src/openai/smoke.ts) and [Anthropic](../packages/providers/src/anthropic/smoke.ts) helpers take an opt-in flag, credential, and injected network client. Each check may incur a charge. Keep keys out of command arguments and logs.
 
+### Collect independent labels offline
+
+Run `node scripts/annotate.mjs prepare --practice artifacts/labels`. It writes two standalone HTML files and an unlabelled `source.json` in a new ignored directory. The [synthetic practice set](../tests/evaluation/practice.txt) has 552 distinct texts grouped into 56 contexts, including 12 contrast pairs. It reserves 96 examples for development and 456 for testing. No human judgments are supplied. This run stays a fixture.
+
+1. Assign one HTML file per reader. Each reader opens only their own file locally. It shuffles posts and hides IDs, splits, profile, predictions and the other reader's ratings. Select every applicable category or explicitly choose **No match**. Use **Next unanswered** to revisit skipped posts.
+2. Use **Save answers** periodically. Use **Load answers** to verify the latest downloaded JSON before closing or to resume later. Downloads contain opaque tokens and label selections. Keep the latest completed files as `reader-a.json` and `reader-b.json` beside the source.
+3. Run `compare` below. Only disagreements produce an adjudication page. A reviewer resolves those posts before seeing predictions and saves `adjudicator.json` in the same directory.
+4. Run `freeze`, omitting the last argument if all ratings agree. The command rejects skipped items, stale files, duplicate or invalid labels, and attempts to overwrite existing files. It binds the review to the exact source bytes using a SHA-256 suffix on `corpusVersion`. Copy the resulting full value into observations.
+
+```sh
+node scripts/annotate.mjs compare artifacts/labels/source.json artifacts/labels/reader-a.json artifacts/labels/reader-b.json artifacts/labels/disagreements.html
+node scripts/annotate.mjs freeze artifacts/labels/source.json artifacts/labels/reader-a.json artifacts/labels/reader-b.json artifacts/labels/review.json artifacts/labels/adjudicator.json
+node scripts/evaluate.mjs --preflight artifacts/labels/review.json artifacts/labels/counts.json
+```
+
+For another set, replace `--practice` with a local source path and use a fresh output directory. Use that same source for compare and freeze. Follow the practice file format with real configuration identifiers, two distinct pseudonymous readers in A/B order and `provenance` set to `synthetic` or `permissioned`. Each source row has only `id`, `templateGroup`, `split` and `text`. Use opaque IDs and group related posts together before splitting. The tool rejects normalized duplicate texts and groups crossing splits. People must still check semantic similarity, representativeness, source rights and reader independence.
+
+The source and HTML files contain post text. Use only permitted, de-identified text. Keep all materials local under ignored `artifacts/`, outside shared folders and release packages. The tool makes no model or network requests.
+
 ### Check labels before spending requests
 
 Use independently annotated synthetic or permissioned examples. Keep related examples in one split. Collect labels separately from two readers and adjudicate disagreements before looking at predictions. The [generated corpus](../packages/test-fixtures/src/evaluation/corpus.ts) contains 540 numbered variants of just 36 templates with provisional labels. Use it for exercising code. Obtain diverse, independently reviewed examples for qualification.
