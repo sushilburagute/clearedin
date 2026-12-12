@@ -51,6 +51,7 @@ export function createLiveInference(
     ReturnType<typeof createClassificationCoordinator> | undefined;
   let activeProvider: ProviderId | undefined;
   let connectionTest: AbortController | undefined;
+  let rejectedProvider: ProviderId | undefined;
 
   function configuration(provider: ProviderId | null, model: string | null) {
     if (!provider) throw new Error('unsupported_provider');
@@ -100,6 +101,8 @@ export function createLiveInference(
     } catch (cause) {
       // Revocation or reset may have cleared diagnostics while a request settled.
       if (!signal.aborted) {
+        if (errorCode(cause) === 'invalid_credential')
+          rejectedProvider = config.provider;
         storage.diagnostics.append({
           timestamp: clock.now(),
           code: errorCode(cause),
@@ -111,7 +114,11 @@ export function createLiveInference(
     }
   }
 
-  function reset(options?: { preserveCache: boolean }) {
+  function reset(options?: {
+    preserveCache?: boolean;
+    credentialChanged?: boolean;
+  }) {
+    if (options?.credentialChanged) rejectedProvider = undefined;
     for (const controller of subscriptions.values()) controller.abort();
     subscriptions.clear();
     coordinator?.invalidate({ preserveCache: true });
@@ -138,6 +145,8 @@ export function createLiveInference(
       consentVersion: '1',
       recipientId: providers.recipientId(config.provider),
       async isAvailable() {
+        if (rejectedProvider === config.provider)
+          throw new Error('invalid_credential');
         await credential(config.provider);
         return true;
       },
@@ -251,6 +260,7 @@ export function createLiveInference(
         enablementGeneration,
       );
       controller.signal.throwIfAborted();
+      rejectedProvider = undefined;
       return config;
     } catch (cause) {
       if (controller.signal.aborted)
@@ -269,12 +279,15 @@ export function createLiveInference(
 
   async function requireEnabledSetup(settings: Settings) {
     const config = configuration(settings.provider, settings.model);
+    if (rejectedProvider === config.provider)
+      throw new Error('invalid_credential');
     if (!validConsent(config, settings.consent))
       throw new Error('consent_required');
     await credential(config.provider);
   }
 
   return {
+    rejected: (provider: ProviderId | null) => rejectedProvider === provider,
     configuration,
     validConsent,
     requireEnabledSetup,
