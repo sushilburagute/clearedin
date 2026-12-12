@@ -85,13 +85,15 @@ export const pages = [
       {
         title: 'Connect and enable',
         paragraphs: [
-          'Open the extension settings, choose a provider, grant permission for its API, and enter your key there. Test the connection with a sample, choose Hide or Always show rules, review what your provider receives, and enable filtering. Open or reload the desktop LinkedIn home feed to try your rules.',
+          'In extension settings, save a provider, grant access to its API, save your session key and run the synthetic connection test.',
+          'Choose Hide for at least one category and select Save rules and limits. Review the disclosure, check the consent box, select Record consent and then Enable filtering. Open or reload the desktop LinkedIn home feed.',
         ],
       },
       {
         title: 'Costs and limits',
         paragraphs: [
           'The sample connection test and feed classification use your provider account and can incur charges. Set a daily request limit in the extension. Failed attempts count. Check your provider billing dashboard for actual charges.',
+          'This preview cannot reliably estimate provider costs. Setting a cost cap blocks all provider requests, including connection tests.',
         ],
       },
       {

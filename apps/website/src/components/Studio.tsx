@@ -41,7 +41,8 @@ export function Studio({ posts, image }: StudioProps) {
           </a>
         </div>
         <p className="availability">
-          Development preview for Chrome and Firefox
+          Development preview for Chrome and Firefox. Build it locally and bring
+          your own API key. Provider charges may apply.
         </p>
       </header>
       <section className="workbench" aria-labelledby="studio">

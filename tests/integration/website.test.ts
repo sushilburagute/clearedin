@@ -91,6 +91,8 @@ describe('built website synthetic demo', () => {
       }
       for (const rule of rules) {
         const category = rule.dataset.category!;
+        const panel = document.getElementById('result-' + category)!;
+        expect(panel.hidden).toBe(true);
         select(category, 'hide');
         const affected = document.querySelectorAll<HTMLElement>(
           '[data-body][hidden]',
@@ -102,7 +104,16 @@ describe('built website synthetic demo', () => {
         expect(document.querySelector('#feed-jump')!.getAttribute('href')).toBe(
           `#${affected[0]!.parentElement!.id}`,
         );
+        expect(panel.hidden).toBe(false);
+        expect(rule.getAttribute('aria-describedby')?.split(' ')).toContain(
+          panel.id,
+        );
+        expect(panel.querySelector('a')!.getAttribute('href')).toBe(
+          `#${affected[0]!.parentElement!.id}`,
+        );
+        expect(panel.textContent).toContain('Hidden by');
         select(category, 'always_show');
+        expect(panel.textContent).toContain('Always show');
         for (const body of affected) {
           expect(body.hidden).toBe(false);
           expect(
@@ -129,6 +140,9 @@ describe('built website synthetic demo', () => {
       reveal.click();
       expect(body.hidden).toBe(false);
       expect(reason.textContent).toContain('Revealed');
+      expect(
+        document.querySelector('#result-engagement_bait')!.textContent,
+      ).toContain('Revealed');
       select('product_launch', 'hide');
       const launch = document.querySelector(
         '[data-fixture="technical-launch"] [data-body]',
@@ -136,9 +150,15 @@ describe('built website synthetic demo', () => {
       expect(launch.hidden).toBe(true);
       select('technical_content', 'always_show');
       expect(launch.hidden).toBe(false);
+      expect(
+        document.querySelector('#result-product_launch')!.textContent,
+      ).toContain('Always show');
       select('motivational_story', 'hide');
       pause.click();
       expect(pause.textContent).toBe('Resume demo');
+      expect(
+        document.querySelector('#result-sponsored')!.textContent,
+      ).toContain('paused');
       expect(
         [...document.querySelectorAll<HTMLElement>('[data-body]')].every(
           (node) => !node.hidden,
@@ -149,6 +169,14 @@ describe('built website synthetic demo', () => {
         true,
       );
       reset.click();
+      expect(document.querySelector('.rule-result:not([hidden])')).toBeNull();
+      expect(
+        rules.every(
+          (rule) =>
+            rule.getAttribute('aria-describedby') ===
+            'help-' + rule.dataset.category,
+        ),
+      ).toBe(true);
       expect(rules.every((rule) => rule.value === 'show')).toBe(true);
       expect(pause.textContent).toBe('Pause demo');
       expect(document.querySelector('#demo-status')!.textContent).toContain(
