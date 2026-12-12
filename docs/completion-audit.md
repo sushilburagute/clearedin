@@ -1,5 +1,11 @@
 # Verification record
 
+## December 12 public website check
+
+Run `node scripts/check-deployment.mjs` after production deployment. The probe makes read-only requests to the public site, supplies no cookies, follows no redirects and executes no remote scripts. It checks the sitemap, robots, 12 indexable routes, the missing-page response, canonical URLs, security headers, the stylesheet cache and the social image.
+
+On December 12 all four documentation routes lacked a Content Security Policy header. The static build includes a fallback policy before any scripts. Verify the response header after deployment because a meta policy cannot enforce `frame-ancestors`. The shared frame denial header provides an additional safeguard.
+
 ## December 8 launch candidate
 
 The public extension release is **on hold**. The [release ledger](release/gates.json) lists each outstanding decision. The following checks used local builds and synthetic posts.
