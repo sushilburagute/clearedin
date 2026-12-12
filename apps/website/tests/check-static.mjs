@@ -13,6 +13,25 @@ const marketing = files.filter((file) => !file.startsWith('docs/'));
 const production = process.env.VERCEL_ENV === 'production';
 const site = 'https://clearedin.sush.dev';
 const indexableUrls = [];
+const config = JSON.parse(
+  fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'),
+);
+const docsRule = config.headers.find((rule) => rule.source === '/docs/(.*)');
+assert.ok(
+  config.headers
+    .find((rule) => rule.source === '/(.*)')
+    .headers.some(
+      (header) => header.key === 'X-Frame-Options' && header.value === 'DENY',
+    ),
+);
+const docsPolicy = docsRule.headers.find(
+  (header) => header.key === 'Content-Security-Policy',
+).value;
+assert.match(docsPolicy, /frame-ancestors 'none'/);
+assert.match(docsPolicy, /script-src 'self';/);
+const docsRoute = new RegExp('^' + docsRule.source + '$');
+assert.ok(docsRoute.test('/docs/_next/static/bootstrap/example.js'));
+assert.ok(!docsRoute.test('/demo/'));
 assert.equal(marketing.length, 9);
 assert.deepEqual(guides.sort(), [
   'docs/api-keys/index.html',
@@ -24,6 +43,13 @@ for (const file of guides) {
   const html = fs.readFileSync(new URL(file, root), 'utf8');
   const { document } = parseHTML(html);
   const canonical = document.querySelector('link[rel="canonical"]')?.href;
+  assert.ok(docsRoute.test(new URL(canonical).pathname));
+  const fallback = document.head.firstElementChild;
+  assert.equal(fallback?.getAttribute('http-equiv'), 'Content-Security-Policy');
+  assert.equal(
+    fallback?.getAttribute('content'),
+    docsPolicy.replace("; frame-ancestors 'none'", ''),
+  );
   assert.equal(canonical, new URL(file.replace(/index\.html$/, ''), site).href);
   indexableUrls.push(canonical);
   assert.equal(
