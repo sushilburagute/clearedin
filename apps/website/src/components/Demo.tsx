@@ -38,6 +38,7 @@ function CategoryRule({ category }: { category: CategoryDefinition }) {
         <option value="always_show">Always show</option>
       </select>
       <small id={'help-' + category.id}>{category.definition}</small>
+      <div className="rule-result" id={'result-' + category.id} hidden />
     </div>
   );
 }
@@ -88,12 +89,6 @@ export function Demo({
           {featured.map((id) => (
             <CategoryRule category={CATEGORY_DEFINITION_BY_ID[id]} key={id} />
           ))}
-          <details className="other-rules">
-            <summary>More categories</summary>
-            {otherRules.map((c) => (
-              <CategoryRule category={c} key={c.id} />
-            ))}
-          </details>
           <div className="demo-toolbar">
             <p id="demo-status" role="status">
               All posts start visible.
@@ -120,6 +115,16 @@ export function Demo({
               </button>
             </div>
           </div>
+          <details className="other-rules">
+            <summary>More categories</summary>
+            {otherRules.map((c) => (
+              <CategoryRule category={c} key={c.id} />
+            ))}
+          </details>
+          <p className="demo-setup">
+            <a href="/docs/">Set up the extension</a> with a local build and
+            your own API key. Provider charges may apply.
+          </p>
         </section>
         <section aria-labelledby="demo-feed" className="full-feed">
           <div className="feed-line">

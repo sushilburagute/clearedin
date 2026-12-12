@@ -21,6 +21,22 @@ export function mountDemo(document: Document) {
   const status = document.querySelector<HTMLElement>('#demo-status')!;
   const feedJump = document.querySelector<HTMLAnchorElement>('#feed-jump')!;
   const revealed = new Set<Element>();
+  const examples = selects.map((select) => {
+    const id = select.dataset.category!;
+    const panel = document.getElementById('result-' + id)!;
+    const matches = [];
+    for (const { policy, post, reason } of posts) {
+      if (!policy.categories.some((category) => category === id)) continue;
+      const outcome = document.createElement('span');
+      const link = document.createElement('a');
+      link.href = '#' + post.id;
+      link.textContent = post.querySelector('h3')!.textContent;
+      panel.append(outcome, link);
+      matches.push({ reason, outcome });
+    }
+    return { select, panel, matches };
+  });
+  let lastChanged: HTMLSelectElement | undefined;
   let paused = false;
 
   function render() {
@@ -43,6 +59,18 @@ export function mountDemo(document: Document) {
         firstHidden ??= post;
       }
     }
+    for (const { select, panel, matches } of examples) {
+      panel.hidden = select.value === 'show' && select !== lastChanged;
+      const help = 'help-' + select.dataset.category;
+      select.setAttribute(
+        'aria-describedby',
+        panel.hidden ? help : help + ' ' + panel.id,
+      );
+      if (panel.hidden) continue;
+      // One matching post can be revealed while another remains hidden.
+      for (const { reason, outcome } of matches)
+        outcome.textContent = reason.textContent;
+    }
     pause.textContent = paused ? 'Resume demo' : 'Pause demo';
     status.textContent = paused
       ? 'Paused. All posts are visible.'
@@ -53,6 +81,7 @@ export function mountDemo(document: Document) {
 
   function resetDemo() {
     revealed.clear();
+    lastChanged = undefined;
     paused = false;
     for (const select of selects) {
       select.querySelector<HTMLOptionElement>(
@@ -62,7 +91,11 @@ export function mountDemo(document: Document) {
     render();
   }
 
-  for (const select of selects) select.addEventListener('change', render);
+  for (const select of selects)
+    select.addEventListener('change', () => {
+      lastChanged = select;
+      render();
+    });
   for (const { post, button } of posts) {
     button.addEventListener('click', () => {
       revealed.add(post);
