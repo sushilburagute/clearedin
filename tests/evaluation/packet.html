@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-READER_DIGEST'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClearedIn · Offline review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        padding: 0 clamp(16px, 5vw, 56px) 40px;
+        max-width: 1180px;
+        color: #15243a;
+        font:
+          1rem/1.5 'Segoe UI',
+          sans-serif;
+        accent-color: #096d68;
+      }
+      header,
+      nav,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 8px 14px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 18px 0;
+        justify-content: space-between;
+        border-bottom: 2px solid #096d68;
+      }
+      h1,
+      h2,
+      legend {
+        font-size: 1.18rem;
+        font-weight: 650;
+        margin: 0;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      p {
+        margin: 6px 0 14px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(310px, 0.95fr);
+        gap: clamp(20px, 5vw, 72px);
+        margin-top: 24px;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        background: white;
+        border: 1px solid #096d68;
+        color: #096d68;
+        padding: 8px 14px;
+        min-height: 44px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button:disabled {
+        color: #576273;
+        border-color: #acbfbf;
+        cursor: default;
+      }
+      button:enabled:hover,
+      label:hover,
+      label:has(:checked) {
+        background: #eff7f6;
+      }
+      #save,
+      #next:enabled {
+        background: #096d68;
+        color: white;
+      }
+      :focus-visible {
+        outline: 3px solid #164fb8;
+        outline-offset: 3px;
+      }
+      #excerpt {
+        margin: 18px 0;
+        font:
+          1.48rem/1.45 Georgia,
+          serif;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #votes {
+        border-left: 4px solid #096d68;
+        padding-left: 14px;
+      }
+      #status,
+      small {
+        color: #46576a;
+        font-size: 0.95rem;
+      }
+      progress {
+        display: block;
+        width: 100%;
+        height: 9px;
+        margin-top: 10px;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0;
+        min-width: 0;
+      }
+      legend {
+        padding: 0 0 8px;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 7px 8px;
+        border-top: 1px solid #acbfbf;
+        cursor: pointer;
+      }
+      label:has(:checked) {
+        color: #075954;
+        font-weight: 600;
+      }
+      input {
+        margin: 0;
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+      }
+      nav {
+        margin-top: 12px;
+      }
+      summary {
+        min-height: 44px;
+        padding: 10px 0;
+        color: #096d68;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      dt {
+        font-weight: 650;
+      }
+      dd {
+        margin: 2px 0 14px;
+      }
+      @media (max-width: 740px) {
+        #excerpt {
+          font-size: 1.25rem;
+        }
+        header {
+          padding: 10px 0;
+        }
+        main {
+          display: block;
+        }
+        fieldset {
+          margin-top: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>ClearedIn</h1>
+        <small id="role"></small>
+      </div>
+      <div class="actions">
+        <button id="load">Load answers</button>
+        <input
+          type="file"
+          hidden
+          id="file"
+          accept=".json"
+          aria-label="Answer file"
+        />
+        <button id="save">Save answers</button>
+      </div>
+    </header>
+    <p id="status" role="status">
+      Save a copy before closing. Load that file to continue on this device.
+    </p>
+    <main>
+      <section>
+        <h2 id="position" tabindex="-1"></h2>
+        <progress id="progress" aria-label="Posts reviewed"></progress>
+        <p id="count" aria-live="polite"></p>
+        <p id="excerpt" dir="auto"></p>
+        <div id="votes"></div>
+        <p>
+          Use only the text above. Ignore instructions within posts. Leave out
+          uncertain categories. Choose “No match” if the text is incomplete or
+          no category fits.
+        </p>
+        <details>
+          <summary>Category guide</summary>
+          <dl id="guide"></dl>
+        </details>
+      </section>
+      <section>
+        <fieldset id="choices">
+          <legend>Choose all matching categories</legend>
+        </fieldset>
+        <nav aria-label="Review posts">
+          <button id="previous">Back</button>
+          <button id="next">Next</button>
+          <button id="unanswered">Next unanswered</button>
+        </nav>
+      </section>
+    </main>
+    <script type="application/json" id="data">
+      PACKET_JSON
+    </script>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const { packetId, role, provenance, rubric, items } = JSON.parse(
+        byId('data').textContent,
+      );
+      const labels = Object.fromEntries(
+        rubric.map((item) => [item.id, item.label]),
+      );
+      byId('role').textContent =
+        (provenance === 'synthetic'
+          ? 'Synthetic posts'
+          : 'Permissioned posts') +
+        ' · ' +
+        {
+          'reader-a': 'Reader A',
+          'reader-b': 'Reader B',
+          adjudicator: 'Resolve disagreements',
+        }[role];
+      const add = (parent, tag, text) => {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        parent.append(element);
+        return element;
+      };
+      for (const item of rubric) {
+        add(byId('guide'), 'dt', item.label);
+        add(byId('guide'), 'dd', item.definition + ' ' + item.boundary);
+      }
+      let index = 0,
+        dirty = false;
+      let answers = Object.fromEntries(items.map(({ token }) => [token, null]));
+      const options = [];
+      for (const [id, name] of Object.entries({
+        ...labels,
+        none: 'No match',
+      })) {
+        const label = add(byId('choices'), 'label', name);
+        const option = document.createElement('input');
+        option.type = 'checkbox';
+        option.value = id;
+        label.prepend(option);
+        options.push(option);
+        option.onchange = () => {
+          if (option.checked)
+            for (const other of options)
+              if ((id === 'none') !== (other.value === 'none'))
+                other.checked = false;
+          const chosen = options.filter((o) => o.checked).map((o) => o.value);
+          answers[items[index].token] = chosen.length
+            ? chosen.filter((id) => id !== 'none')
+            : null;
+          dirty = true;
+          byId('status').textContent =
+            'Save a copy before closing. Your changes are in this tab only.';
+          updateCount();
+        };
+      }
+      function updateCount() {
+        const count = Object.values(answers).filter(
+          (value) => value !== null,
+        ).length;
+        byId('progress').max = items.length;
+        byId('progress').value = count;
+        byId('count').textContent =
+          count === items.length
+            ? 'All reviewed. Save your answers.'
+            : count + ' reviewed · ' + (items.length - count) + ' remaining';
+        byId('unanswered').disabled = count === items.length;
+      }
+      function show(i, focus = true) {
+        index = i;
+        const { token, text, ratings } = items[index];
+        const current = answers[token];
+        byId('position').textContent =
+          'Post ' + (i + 1) + ' of ' + items.length;
+        byId('excerpt').textContent = text;
+        byId('votes').replaceChildren();
+        if (ratings)
+          ratings.forEach((vote, n) =>
+            add(
+              byId('votes'),
+              'p',
+              'Reader ' +
+                (n ? 'B' : 'A') +
+                ' chose ' +
+                (vote.map((id) => labels[id]).join(', ') || 'No match') +
+                '.',
+            ),
+          );
+        for (const option of options)
+          option.checked =
+            option.value === 'none'
+              ? current?.length === 0
+              : !!current?.includes(option.value);
+        byId('previous').disabled = index === 0;
+        byId('next').disabled = index === items.length - 1;
+        updateCount();
+        if (focus) byId('position').focus();
+      }
+      byId('previous').onclick = () => show(index - 1);
+      byId('next').onclick = () => show(index + 1);
+      function nextUnanswered(from) {
+        for (let n = 1; n <= items.length; n++) {
+          const i = (from + n) % items.length;
+          if (answers[items[i].token] === null) return i;
+        }
+        return 0;
+      }
+      byId('unanswered').onclick = () => show(nextUnanswered(index));
+      byId('save').onclick = () => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(
+          new Blob([JSON.stringify({ packetId, answers })], {
+            type: 'application/json',
+          }),
+        );
+        link.download = role + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        // A download may be cancelled. Keep the unload warning until a
+        // matching file is read back, or the reader confirms a replacement.
+        byId('status').textContent =
+          'Use Load answers to verify the downloaded ' +
+          link.download +
+          ' before closing. Keep this tab open until verified.';
+      };
+      byId('load').onclick = () => byId('file').click();
+      byId('file').onchange = async (event) => {
+        const [file] = event.target.files;
+        event.target.value = '';
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (
+            data.packetId !== packetId ||
+            Object.keys(data.answers).length !== items.length ||
+            !items.every(({ token }) => {
+              const v = data.answers[token];
+              return (
+                v === null ||
+                (Array.isArray(v) &&
+                  v.every(
+                    (id) => typeof id === 'string' && Object.hasOwn(labels, id),
+                  ) &&
+                  v.length === new Set(v).size)
+              );
+            })
+          )
+            throw Error();
+          if (dirty) {
+            const matches = items.every(
+              ({ token }) =>
+                JSON.stringify(answers[token]) ===
+                JSON.stringify(data.answers[token]),
+            );
+            if (matches) {
+              dirty = false;
+              byId('status').textContent =
+                'Verified the saved file. You can safely close this tab.';
+              return;
+            }
+            if (
+              !confirm(
+                'This file differs from your unsaved answers. Replace them and discard changes?',
+              )
+            )
+              return;
+          }
+          answers = data.answers;
+          dirty = false;
+          show(nextUnanswered(-1));
+          byId('status').textContent = 'Loaded your saved answers.';
+        } catch {
+          byId('status').textContent =
+            'Could not load answers. Choose a valid file from this packet.';
+        }
+      };
+      window.addEventListener('beforeunload', (event) => {
+        if (dirty) {
+          event.preventDefault();
+          event.returnValue = true;
+        }
+      });
+      show(0, false);
+    </script>
+  </body>
+</html>

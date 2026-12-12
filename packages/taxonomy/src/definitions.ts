@@ -1,4 +1,4 @@
-import { CATEGORY_IDS, type CategoryId } from '@clearedin/contracts';
+import type { CategoryId } from '@clearedin/contracts';
 
 /** Increment when definitions or examples change; category IDs are stable. */
 export const TAXONOMY_VERSION = '1.0.0';
@@ -143,7 +143,9 @@ const definitions = {
 /** Ordered exactly like CATEGORY_IDS; all example text is synthetic. */
 export const CATEGORY_DEFINITIONS: readonly CategoryDefinition[] =
   Object.freeze(
-    CATEGORY_IDS.map((id) => Object.freeze({ id, ...definitions[id] })),
+    (Object.keys(definitions) as CategoryId[]).map((id) =>
+      Object.freeze({ id, ...definitions[id] }),
+    ),
   );
 
 export const CATEGORY_DEFINITION_BY_ID: Readonly<
