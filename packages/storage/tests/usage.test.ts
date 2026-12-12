@@ -4,6 +4,90 @@ import { attempt, harness } from './helpers';
 
 const dollars = (amount: number) => ({ amount, currency: 'USD' });
 describe('durable request accounting', () => {
+  it('round trips large histories, preserving charges, duplicate protection and clock rules', async () => {
+    const { storage, local, restart, setNow } = harness();
+    const reserve = (id: string) =>
+      attempt(id, { dailyRequestLimit: 300, requestCostEstimate: dollars(1) });
+    await storage.usage.reserve(reserve('first'));
+    const original = (await local.get(USAGE_KEY)) as {
+      entries: Array<Record<string, unknown>>;
+    };
+    original.entries = Array.from({ length: 256 }, (_, i) => ({
+      ...original.entries[0],
+      requestId: 'id-' + i,
+    }));
+    await local.set(USAGE_KEY, original);
+    const next = restart();
+    expect((await next.usage.reserve(reserve('new'))).accepted).toBe(true);
+    await next.usage.reconcile(
+      'id-0',
+      { estimatedCost: 0.5, currency: 'USD' },
+      0,
+    );
+    const compact = (await local.get(USAGE_KEY)) as {
+      schemaVersion: number;
+      entries: string;
+    };
+    expect(compact.schemaVersion).toBe(2);
+    expect(compact.entries.length).toBeLessThan(
+      JSON.stringify(original.entries).length / 2,
+    );
+    const restored = restart();
+    await restored.usage.reconcile(
+      'id-0',
+      { estimatedCost: 0, currency: 'USD' },
+      0,
+    );
+    expect(await restored.usage.read()).toMatchObject({
+      attempts: 257,
+      estimatedCost: dollars(256.5),
+    });
+    expect((await restored.usage.reserve(reserve('new'))).accepted).toBe(false);
+    for (const entries of [
+      'bad JSON',
+      '[{}]',
+      JSON.stringify([
+        JSON.parse(compact.entries)[0],
+        JSON.parse(compact.entries)[0],
+      ]),
+    ]) {
+      await local.set(USAGE_KEY, { ...compact, entries });
+      await expect(restart().usage.read()).rejects.toThrow(
+        'unsupported_schema',
+      );
+      expect(await local.get(USAGE_KEY)).toEqual({ ...compact, entries });
+    }
+    await local.set(USAGE_KEY, compact);
+    setNow('2026-11-18T02:00:00Z');
+    expect((await restart().usage.read()).attempts).toBe(0);
+    expect(await local.get(USAGE_KEY)).toMatchObject({
+      schemaVersion: 1,
+      entries: [],
+    });
+  });
+  it('avoids rewriting the whole ledger on same-day refusals and persists the next day', async () => {
+    const { storage, local, setNow, restart } = harness();
+    await storage.usage.reserve(attempt('paid'));
+    const write = vi.spyOn(local, 'set');
+    for (const request of [
+      attempt('paid'),
+      attempt('full', { dailyRequestLimit: 1 }),
+      attempt('unknown', { estimatedCostCap: dollars(1) }),
+    ])
+      expect((await storage.usage.reserve(request)).accepted).toBe(false);
+    expect(write.mock.calls.filter(([key]) => key === USAGE_KEY)).toHaveLength(
+      0,
+    );
+    setNow('2026-11-17T00:02:00Z');
+    await storage.usage.reserve(
+      attempt('unknown', { estimatedCostCap: dollars(1) }),
+    );
+    expect(write.mock.calls.filter(([key]) => key === USAGE_KEY)).toHaveLength(
+      1,
+    );
+    setNow('2026-11-16T18:00:00Z');
+    expect((await restart().usage.read()).accountingDay).toBe('2026-11-17');
+  });
   it('does not transfer the ledger again for status and token-only results', async () => {
     const { storage, local, setNow, restart } = harness();
     const read = vi.spyOn(local, 'get');

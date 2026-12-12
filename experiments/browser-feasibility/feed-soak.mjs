@@ -757,10 +757,12 @@ export async function runFeedSoak({
     await options.evaluate(`(async () => {
       const key = 'clearedin.usage';
       const ledger = (await chrome.storage.local.get(key))[key];
-      const sample = ledger.entries.at(-1);
-      ledger.entries = Array.from({ length: ${historySize} }, (_, i) => ({
-        ...sample, requestId: 'fixture-' + i,
-      }));
+      const compact = ledger.schemaVersion === 2;
+      const sample = (compact ? JSON.parse(ledger.entries) : ledger.entries).at(-1);
+      const entries = Array.from({ length: ${historySize} }, (_, i) => compact
+        ? ['fixture-' + i, ...sample.slice(1)]
+        : { ...sample, requestId: 'fixture-' + i });
+      ledger.entries = compact ? JSON.stringify(entries) : entries;
       await chrome.storage.local.set({ [key]: ledger });
     })()`);
     await options.send('ServiceWorker.enable');
