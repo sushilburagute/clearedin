@@ -160,6 +160,7 @@ export interface ExtractionCallbacks {
   onRemoved(identity: PostIdentity): void;
   onHealthChanged(healthy: boolean): void;
   onReveal(identity: PostIdentity): void;
+  onActivity?(event: 'collapse' | 'mistake', category: CategoryId): void;
 }
 
 /** Nodes remain inside the adapter; callers use local identities, never DOM references over IPC. */
@@ -170,6 +171,7 @@ export interface ExtractionAdapter {
     root: Element,
     callbacks: ExtractionCallbacks,
     signal: AbortSignal,
+    options?: { disclosuresOnly: boolean },
   ): () => void;
   apply(identity: PostIdentity, decision: VisibilityDecision): void;
   restore(identity: PostIdentity): void;

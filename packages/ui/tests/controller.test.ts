@@ -497,6 +497,19 @@ describe('options controller using frozen transport', () => {
 });
 
 describe('popup capability and public states', () => {
+  it('binds Resume to the local mode the user was shown', async () => {
+    const h = await setup();
+    await h.controller.enableLocalAds();
+    await h.controller.setEnabled(false);
+    const popup = createPopupController(h.client);
+    await popup.start();
+    await popup.setEnabled(true);
+    expect(h.requests.at(-2)).toMatchObject({
+      type: 'SET_ENABLED',
+      enabled: true,
+      expectedLocalAds: true,
+    });
+  });
   it('only requests status and enabled changes, never credentials/settings', async () => {
     const h = await setup();
     const popup = createPopupController(h.client);

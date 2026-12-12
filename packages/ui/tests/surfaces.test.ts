@@ -68,6 +68,161 @@ async function click(label: string) {
 }
 
 describe('rendered extension surfaces (synthetic DOM)', () => {
+  it('can start, pause and resume local filtering in both surfaces without a key, host permission or a test', async () => {
+    const session = createDemoSession();
+    const send = vi.spyOn(session.client, 'send');
+    const permission = vi.spyOn(session.environment, 'requestPermission');
+    const controller = createOptionsController(
+      session.client,
+      session.environment,
+    );
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller })),
+    );
+    expect(document.getElementById('local-effects')?.textContent).toContain(
+      'withdraws provider consent',
+    );
+    await click('Hide ads without a key');
+    expect(controller.getSnapshot().settings).toMatchObject({
+      enabled: true,
+      provider: null,
+      consent: null,
+      categoryModes: { sponsored: 'hide' },
+    });
+    expect(document.getElementById('activity-title')?.textContent).toContain(
+      'Filtering ads only',
+    );
+    await click('Pause filtering');
+    await click('Resume ad filtering');
+    const popup = createPopupController(session.client);
+    await act(async () =>
+      root.render(
+        createElement(PopupSurface, {
+          controller: popup,
+          openSettings: vi.fn(),
+        }),
+      ),
+    );
+    await click('Pause filtering');
+    expect(document.body.textContent).toContain('Ad filtering is paused');
+    expect(button('Resume filtering').disabled).toBe(false);
+    await click('Resume filtering');
+    expect(popup.getSnapshot().status?.enabled).toBe(true);
+    expect(permission).not.toHaveBeenCalled();
+    expect([
+      ...new Set(send.mock.calls.map(([request]) => request.type)),
+    ]).toEqual([
+      'GET_SETTINGS',
+      'GET_PUBLIC_STATUS',
+      'ENABLE_LOCAL_ADS',
+      'SET_ENABLED',
+    ]);
+  });
+
+  it('previews each preset without writing, preserves local mode on discard and pauses when saving remote rules', async () => {
+    const session = createDemoSession();
+    const send = vi.spyOn(session.client, 'send');
+    const controller = createOptionsController(
+      session.client,
+      session.environment,
+    );
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller })),
+    );
+    await click('Hide ads without a key');
+    send.mockClear();
+    for (const [name, category] of [
+      ['Job hunt', 'Job postings'],
+      ['Technical learning', 'Technical blogs and projects'],
+      ['Networking', 'Referrals'],
+      ['Quiet feed', 'Ads'],
+    ] as const) {
+      await click(name);
+      expect(button(name).getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('.ci-rule-preview')?.textContent).toContain(
+        category,
+      );
+      expect(document.querySelector('.ci-rule-preview')?.textContent).toContain(
+        'Saving pauses local filtering',
+      );
+      expect(button('Pause filtering').disabled).toBe(false);
+      await click('Discard');
+      expect(button('Save rules and limits').disabled).toBe(true);
+    }
+    expect(send).not.toHaveBeenCalled();
+    await click('Job hunt');
+    const select = document.querySelector<HTMLSelectElement>(
+      '.ci-category select',
+    )!;
+    Object.defineProperty(select, 'value', {
+      configurable: true,
+      value: 'show',
+    });
+    await act(async () =>
+      select.dispatchEvent(new window.Event('change', { bubbles: true })),
+    );
+    expect(button('Job hunt').getAttribute('aria-pressed')).toBe('false');
+    await act(async () =>
+      select
+        .closest('form')!
+        .dispatchEvent(
+          new window.Event('submit', { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(controller.getSnapshot().settings).toMatchObject({
+      enabled: false,
+      consent: null,
+      categoryModes: {
+        job_posting: 'show',
+        referral: 'always_show',
+        engagement_bait: 'hide',
+        sponsored: 'hide',
+      },
+    });
+    expect(send.mock.calls.map(([request]) => request.type)).toEqual([
+      'SET_PREFERENCES',
+      'GET_SETTINGS',
+      'GET_PUBLIC_STATUS',
+    ]);
+    await click('Networking');
+    expect(button('Hide ads without a key').disabled).toBe(true);
+  });
+
+  it('disables provider tests when an estimated cost cap is saved and allows keyless ads', async () => {
+    const session = createDemoSession();
+    const controller = createOptionsController(
+      session.client,
+      session.environment,
+    );
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller })),
+    );
+    await act(async () => {
+      await controller.selectProvider('openai', 'SYNTHETIC-UI-ONLY');
+      await controller.requestPermission();
+      await controller.testConnection();
+      await controller.consent(true);
+      await controller.setPreferences({
+        estimatedCostCap: { amount: 5, currency: 'USD' },
+        dailyRequestLimit: 10,
+        categoryModes: { job_posting: 'hide' },
+      });
+    });
+    expect(button('Run synthetic connection test').disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      'The saved cost cap blocks all provider requests',
+    );
+    await click('Hide ads without a key');
+    expect(controller.getSnapshot().settings).toMatchObject({
+      enabled: true,
+      provider: 'openai',
+      consent: null,
+      categoryModes: { job_posting: 'show', sponsored: 'hide' },
+      dailyRequestLimit: 10,
+      estimatedCostCap: { amount: 5, currency: 'USD' },
+    });
+    expect(controller.getSnapshot().test).toBe('idle');
+  });
   it('labels all category controls, masks credentials, and requires an explicit consent checkbox', async () => {
     const session = createDemoSession();
     const controller = createOptionsController(
@@ -417,7 +572,9 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     await setup.requestPermission();
     await setup.testConnection();
     await setup.consent(true);
-    await setup.setPreferences({ categoryModes: { sponsored: 'hide' } });
+    await setup.setPreferences({
+      categoryModes: { technical_content: 'hide' },
+    });
     await setup.setEnabled(true);
     await setup.setEnabled(false);
     setup.dispose();
@@ -450,7 +607,7 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     expect(enable.disabled).toBe(false);
     await click('Enable filtering');
     expect(document.getElementById('activity-title')?.textContent).toContain(
-      'Filtering ads only',
+      'Filtering is active',
     );
     expect(reopened.getSnapshot().status?.enabled).toBe(true);
     expect(

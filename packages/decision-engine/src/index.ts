@@ -2,6 +2,7 @@ import {
   CATEGORY_IDS,
   CategoryModesSchema,
   ClassificationResultSchema,
+  isLocalAdsOnly,
   type CategoryId,
   type EvaluateVisibility,
   type PolicyInput,
@@ -49,7 +50,17 @@ export function createVisibilityEvaluator(
   const allowExperimental = options.allowExperimental === true;
   return (input: PolicyInput): VisibilityDecision => {
     if (input.enabled !== true) return show('disabled');
-    if (input.consentGranted !== true) return show('consent_required');
+    if (
+      input.consentGranted !== true &&
+      !(
+        input.localSponsored === true &&
+        input.classification === null &&
+        input.thresholds === null &&
+        input.categoryModes &&
+        isLocalAdsOnly(input)
+      )
+    )
+      return show('consent_required');
     if (input.supportedRoute !== true) return show('unsupported_route');
     if (input.validIdentity !== true) return show('stale_identity');
     if (input.extractorHealthy !== true) return show('extractor_unhealthy');

@@ -1,5 +1,7 @@
 import {
   createDefaultSettings,
+  createDefaultCategoryModes,
+  isLocalAdsOnly,
   applyPreferencesPatch,
   PreferencesPatchSchema,
   SettingsSchema,
@@ -61,7 +63,7 @@ export function createDemoSession(): {
     categoryModes: settings.categoryModes,
     state: settings.enabled
       ? 'ready'
-      : settings.provider
+      : settings.provider || isLocalAdsOnly(settings)
         ? 'disabled'
         : 'needs_setup',
     error: null,
@@ -100,7 +102,7 @@ export function createDemoSession(): {
           }
           settings = {
             ...settings,
-            enabled: false,
+            enabled: settings.enabled && isLocalAdsOnly(settings),
             provider: request.provider,
             model: request.model,
             consent: null,
@@ -117,6 +119,19 @@ export function createDemoSession(): {
             error: publicError('unsupported_provider'),
           };
           break;
+        case 'ENABLE_LOCAL_ADS':
+          settings = {
+            ...settings,
+            categoryModes: {
+              ...createDefaultCategoryModes(),
+              sponsored: 'hide',
+            },
+            enabled: true,
+            consent: null,
+          };
+          ++generation;
+          reply = { ...base, type: 'ACK', enablementGeneration: generation };
+          break;
         case 'SET_PREFERENCES':
           settings = applyPreferencesPatch(
             settings,
@@ -125,6 +140,13 @@ export function createDemoSession(): {
           reply = { ...base, type: 'ACK', enablementGeneration: generation };
           break;
         case 'SET_CONSENT':
+          if (
+            request.consent.status === 'granted' &&
+            isLocalAdsOnly(settings)
+          ) {
+            reply = { ...base, type: 'ERROR', error: publicError('cancelled') };
+            break;
+          }
           settings = SettingsSchema.parse({
             ...settings,
             consent: request.consent,
@@ -136,6 +158,14 @@ export function createDemoSession(): {
         case 'SET_ENABLED':
           if (
             request.enabled &&
+            (request.expectedLocalAds ?? true) !== isLocalAdsOnly(settings)
+          ) {
+            reply = { ...base, type: 'ERROR', error: publicError('cancelled') };
+            break;
+          }
+          if (
+            request.enabled &&
+            !isLocalAdsOnly(settings) &&
             (!permission || settings.consent?.status !== 'granted')
           ) {
             reply = {
@@ -148,6 +178,8 @@ export function createDemoSession(): {
           settings = SettingsSchema.parse({
             ...settings,
             enabled: request.enabled,
+            ...(request.enabled &&
+              isLocalAdsOnly(settings) && { consent: null }),
           });
           ++generation;
           reply = { ...base, type: 'ACK', enablementGeneration: generation };
@@ -172,7 +204,7 @@ export function createDemoSession(): {
         case 'DISCONNECT_PROVIDER':
           settings = {
             ...settings,
-            enabled: false,
+            enabled: settings.enabled && isLocalAdsOnly(settings),
             provider: null,
             model: null,
             consent: null,

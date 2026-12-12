@@ -6,10 +6,24 @@ import {
   CurrencySchema,
   ModelIdSchema,
   ProviderIdSchema,
+  REMOTE_CATEGORY_IDS,
   TimestampSchema,
   VersionSchema,
   createDefaultCategoryModes,
+  type CategoryModes,
 } from './primitives';
+
+/** Only a local disclosure can hide anything in this configuration. */
+export function isLocalAdsOnly({
+  categoryModes,
+}: {
+  categoryModes: Readonly<CategoryModes>;
+}) {
+  return (
+    categoryModes.sponsored === 'hide' &&
+    REMOTE_CATEGORY_IDS.every((id) => categoryModes[id] !== 'hide')
+  );
+}
 
 export const ConsentRecordSchema = z.strictObject({
   version: VersionSchema,
@@ -78,12 +92,13 @@ export const SettingsSchema = z
     }
     if (
       settings.enabled &&
+      !(settings.consent === null && isLocalAdsOnly(settings)) &&
       (settings.provider === null || settings.consent?.status !== 'granted')
     ) {
       context.addIssue({
         code: 'custom',
         path: ['enabled'],
-        message: 'Enabling requires a provider and granted consent.',
+        message: 'Remote filtering requires a provider and granted consent.',
       });
     }
   });
@@ -99,7 +114,7 @@ export function applyPreferencesPatch(
   settings: Settings,
   patch: PreferencesPatch,
 ): Settings {
-  return {
+  const next = {
     ...settings,
     categoryModes: { ...settings.categoryModes, ...patch.categoryModes },
     dailyRequestLimit: patch.dailyRequestLimit ?? settings.dailyRequestLimit,
@@ -109,6 +124,13 @@ export function applyPreferencesPatch(
         : patch.estimatedCostCap,
     languages: patch.languages ?? settings.languages,
   };
+  // A paused session can still have consent. Never carry it across Ads-only.
+  if (isLocalAdsOnly(next)) next.consent = null;
+  else if (isLocalAdsOnly(settings)) {
+    next.enabled = false;
+    next.consent = null;
+  }
+  return next;
 }
 
 export function createDefaultSettings(): Settings {

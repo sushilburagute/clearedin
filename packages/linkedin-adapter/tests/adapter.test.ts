@@ -29,7 +29,11 @@ const localHide: VisibilityDecision = {
   matchedCategories: ['sponsored'],
 };
 
-function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
+function harness(
+  html = SYNTHETIC_FEED_HTML,
+  extra: AdapterOptions = {},
+  disclosuresOnly = false,
+) {
   vi.useFakeTimers();
   const { document, window } = parseHTML(html);
   const root = document.querySelector('[role="feed"]')! as HTMLElement;
@@ -82,7 +86,9 @@ function harness(html = SYNTHETIC_FEED_HTML, extra: AdapterOptions = {}) {
     ...extra,
   });
   const abort = new AbortController();
-  const stop = adapter.observe(root, callbacks, abort.signal);
+  const stop = adapter.observe(root, callbacks, abort.signal, {
+    disclosuresOnly,
+  });
   function intersectBatch(
     stubs: Array<{ target: Element; isIntersecting: boolean }>,
   ) {
@@ -425,6 +431,43 @@ describe('lifecycle, identity and reversible rendering', () => {
     expect(h.health).toEqual([true]);
     h.stop();
   });
+  it.each([true, false])(
+    'isolates oversized cards only during local disclosure filtering (disclosuresOnly=%s)',
+    async (disclosuresOnly) => {
+      const h = harness(
+        SYNTHETIC_FEED_HTML,
+        { adsUseLocalDisclosure: true },
+        disclosuresOnly,
+      );
+      const oversized = h.post.cloneNode(true) as HTMLElement;
+      oversized.setAttribute('data-urn', 'urn:li:activity:9001');
+      oversized
+        .querySelector('.update-components-actor__sub-description')!
+        .remove();
+      oversized.insertAdjacentHTML('beforeend', '<span></span>'.repeat(2001));
+      const secondAd = h.post.cloneNode(true) as HTMLElement;
+      secondAd.setAttribute('data-urn', 'urn:li:activity:9002');
+      h.root.append(oversized, secondAd);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(h.observedTargets.has(secondAd)).toBe(true);
+      h.intersect();
+      await h.flush();
+      h.adapter.apply(h.posts[0]!.identity, localHide);
+      expect(h.post.hidden).toBe(true);
+      h.intersect(oversized);
+      await h.flush();
+      expect(oversized.hidden).toBe(false);
+      expect(h.posts).toHaveLength(1);
+      expect(h.post.hidden).toBe(disclosuresOnly);
+      expect(h.health).toEqual(disclosuresOnly ? [true] : [true, false]);
+      h.intersect(secondAd);
+      await h.flush();
+      expect(h.posts).toHaveLength(disclosuresOnly ? 2 : 1);
+      if (disclosuresOnly) h.adapter.apply(h.posts[1]!.identity, localHide);
+      expect(secondAd.hidden).toBe(disclosuresOnly);
+      h.stop();
+    },
+  );
   it('publishes live ad disclosures without reading or hashing ad body text', async () => {
     const digest = vi.fn(async (text: string) =>
       createHash('sha256').update(text).digest('hex'),

@@ -6,6 +6,7 @@ import {
 } from './classification';
 import { ExtractedPostSchema, PostIdentitySchema } from './post';
 import {
+  CategoryIdSchema,
   CategoryModesSchema,
   GenerationSchema,
   ModelIdSchema,
@@ -40,10 +41,28 @@ const CancelSubscriptionSchema = z.strictObject({
   type: z.literal('CANCEL_SUBSCRIPTION'),
   classificationRequestId: RequestIdSchema,
 });
+const RecordActivitySchema = z.strictObject({
+  ...envelope,
+  type: z.literal('RECORD_ACTIVITY'),
+  enablementGeneration: GenerationSchema,
+  category: CategoryIdSchema,
+  event: z.enum(['collapse', 'mistake']),
+});
+export const SessionActivitySchema = z.partialRecord(
+  CategoryIdSchema,
+  z.strictObject({ collapses: GenerationSchema, mistakes: GenerationSchema }),
+);
+export type SessionActivity = z.infer<typeof SessionActivitySchema>;
 const SetEnabledSchema = z.strictObject({
   ...envelope,
   type: z.literal('SET_ENABLED'),
   enabled: z.boolean(),
+  // Remote enablement requires an explicit false. Pause is unconditional.
+  expectedLocalAds: z.boolean().optional(),
+});
+const EnableLocalAdsSchema = z.strictObject({
+  ...envelope,
+  type: z.literal('ENABLE_LOCAL_ADS'),
 });
 const SetPreferencesSchema = z.strictObject({
   ...envelope,
@@ -87,6 +106,7 @@ const TestProviderConnectionSchema = z.strictObject({
 });
 
 export const ContentRequestSchema = z.discriminatedUnion('type', [
+  RecordActivitySchema,
   GetPublicStatusSchema,
   ClassifyPostSchema,
   CancelSubscriptionSchema,
@@ -99,6 +119,7 @@ export const OptionsRequestSchema = z.discriminatedUnion('type', [
   GetPublicStatusSchema,
   GetSettingsSchema,
   SetEnabledSchema,
+  EnableLocalAdsSchema,
   SetPreferencesSchema,
   SetProviderSchema,
   SetCredentialSchema,
@@ -109,11 +130,13 @@ export const OptionsRequestSchema = z.discriminatedUnion('type', [
   TestProviderConnectionSchema,
 ]);
 export const RequestMessageSchema = z.discriminatedUnion('type', [
+  RecordActivitySchema,
   GetPublicStatusSchema,
   GetSettingsSchema,
   ClassifyPostSchema,
   CancelSubscriptionSchema,
   SetEnabledSchema,
+  EnableLocalAdsSchema,
   SetPreferencesSchema,
   SetProviderSchema,
   SetCredentialSchema,
@@ -125,6 +148,7 @@ export const RequestMessageSchema = z.discriminatedUnion('type', [
 ]);
 
 export const PublicStatusSchema = z.strictObject({
+  sessionActivity: SessionActivitySchema.optional(),
   enabled: z.boolean(),
   enablementGeneration: GenerationSchema,
   provider: ProviderIdSchema.nullable(),

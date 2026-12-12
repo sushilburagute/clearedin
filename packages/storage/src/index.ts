@@ -3,6 +3,7 @@ import {
   ProviderIdSchema,
   GenerationSchema,
   createDefaultSettings,
+  isLocalAdsOnly,
   type BrowserPorts,
   type Clock,
   type ProviderId,
@@ -112,6 +113,9 @@ export function createStorage(input: {
             });
           }
           const count = await readUsageSnapshot();
+          const state = snapshot.settings;
+          const local =
+            state.consent?.status !== 'granted' && isLocalAdsOnly(state);
           let configured = false;
           let unavailable = false;
           if (snapshot.settings.provider) {
@@ -119,10 +123,11 @@ export function createStorage(input: {
               configured =
                 (await readCredential(snapshot.settings.provider)) !== null;
             } catch {
-              unavailable = true;
+              // A retained provider may lose its browser-session storage.
+              // The local disclosure rule has no dependency on that key.
+              unavailable = !local;
             }
           }
-          const state = snapshot.settings;
           return PublicStatusSchema.parse({
             enabled: state.enabled,
             enablementGeneration: snapshot.enablementGeneration,
@@ -135,11 +140,13 @@ export function createStorage(input: {
               ? 'unavailable'
               : !state.enabled
                 ? 'disabled'
-                : !configured
-                  ? 'needs_setup'
-                  : count.attempts >= state.dailyRequestLimit
-                    ? 'limited'
-                    : 'ready',
+                : local
+                  ? 'ready'
+                  : !configured
+                    ? 'needs_setup'
+                    : count.attempts >= state.dailyRequestLimit
+                      ? 'limited'
+                      : 'ready',
             error: unavailable
               ? { code: 'storage_unavailable', retryable: false }
               : null,
@@ -195,7 +202,9 @@ export function createStorage(input: {
             previous.settings.provider === selected
               ? {
                   ...previous.settings,
-                  enabled: false,
+                  enabled:
+                    previous.settings.enabled &&
+                    isLocalAdsOnly(previous.settings),
                   provider: null,
                   model: null,
                   consent: null,

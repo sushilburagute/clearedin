@@ -125,11 +125,20 @@ async function harness(
     ...options.status,
   };
   const requests: string[] = [];
+  const activity: unknown[] = [];
   let readStatus = status;
   const send = async (
     request: Parameters<ContentClient['send']>[0],
   ): Promise<ReplyMessage> => {
     const base = { protocolVersion: 1 as const, requestId: request.requestId };
+    if (request.type === 'RECORD_ACTIVITY') {
+      activity.push(request);
+      return {
+        ...base,
+        type: 'ACK',
+        enablementGeneration: request.enablementGeneration,
+      };
+    }
     requests.push(request.type);
     if (request.type === 'GET_PUBLIC_STATUS') {
       if (options.beforeStatus) broadcast(options.beforeStatus);
@@ -210,6 +219,7 @@ async function harness(
       });
     },
     requests,
+    activity,
     original,
     mutate: (records: Partial<MutationRecord>[]) =>
       mutate?.(records as MutationRecord[], {} as MutationObserver),
@@ -239,6 +249,28 @@ async function harness(
 }
 
 describe('real DOM adapter + content session + synthetic classifier + policy', () => {
+  it('records only actual collapses and explicit local corrections without identity or text', async () => {
+    const h = await harness();
+    const card = h.root.querySelector('article')!;
+    const report = card.previousElementSibling!.shadowRoot!.querySelector(
+      'details button',
+    )! as HTMLButtonElement;
+    report.click();
+    report.click();
+    expect(card.hidden).toBe(false);
+    const event = {
+      type: 'RECORD_ACTIVITY',
+      protocolVersion: 1,
+      requestId: expect.any(String),
+      enablementGeneration: 1,
+      category: 'engagement_bait',
+    };
+    expect(h.activity).toEqual([
+      { ...event, event: 'collapse' },
+      { ...event, event: 'mistake' },
+    ]);
+    h.session.dispose();
+  });
   it('keeps Show local across scrolling, expansion and pause until a card is recycled', async () => {
     const h = await harness();
     const card = h.root.querySelector('article')!;
@@ -525,10 +557,37 @@ describe('real DOM adapter + content session + synthetic classifier + policy', (
     expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
     h.session.dispose();
   });
-  it('runs the Ads rule on its own and restores ads on pause', async () => {
+  it('keeps an ad collapsed exactly once across provider disconnects', async () => {
     const h = await harness({
       sponsored: true,
       status: {
+        consentGranted: false,
+        categoryModes: { ...createDefaultCategoryModes(), sponsored: 'hide' },
+      },
+    });
+    const post = h.root.querySelector('article')!;
+    const placeholder = post.previousElementSibling;
+    expect(post.hidden).toBe(true);
+    h.update({
+      provider: null,
+      model: null,
+      credentialConfigured: false,
+      enablementGeneration: 2,
+    });
+    expect(post.hidden).toBe(true);
+    expect(post.previousElementSibling).toBe(placeholder);
+    expect(h.activity).toHaveLength(1);
+    expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
+    h.session.dispose();
+  });
+  it('runs Ads without credentials or provider consent, restores on Pause and reapplies on Resume', async () => {
+    const h = await harness({
+      sponsored: true,
+      status: {
+        provider: null,
+        model: null,
+        consentGranted: false,
+        credentialConfigured: false,
         categoryModes: {
           ...createDefaultCategoryModes(),
           sponsored: 'hide',
@@ -538,16 +597,27 @@ describe('real DOM adapter + content session + synthetic classifier + policy', (
     expect(h.root.querySelector('article')!.hidden).toBe(true);
     h.pause();
     expect(h.root.innerHTML).toBe(h.original);
+    h.update({ enablementGeneration: 3 });
+    await vi.advanceTimersByTimeAsync(40);
+    h.intersect();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(h.root.querySelector('article')!.hidden).toBe(true);
+    h.update({
+      enablementGeneration: 4,
+      categoryModes: { ...h.status.categoryModes, referral: 'hide' },
+    });
+    expect(h.root.innerHTML).toBe(h.original);
     expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
     h.session.dispose();
   });
-  it('does not classify an organic post when Ads is the only Hide rule', async () => {
+  it('skips organic post extraction entirely when Ads is the only Hide rule', async () => {
     const h = await harness({
       status: {
         categoryModes: { ...createDefaultCategoryModes(), sponsored: 'hide' },
       },
     });
     expect(h.root.querySelector('article')!.hidden).toBe(false);
+    expect(h.adapter.extract(h.root.querySelector('article')!)).toBeNull();
     expect(h.requests).toEqual(['GET_PUBLIC_STATUS']);
     h.session.dispose();
   });

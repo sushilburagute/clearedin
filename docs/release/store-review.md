@@ -1,6 +1,6 @@
 # Store reviewer notes for the desktop development preview
 
-ClearedIn Development lets the installing user filter organic posts on the desktop LinkedIn home feed. In extension settings, select a provider, grant the browser permission, save a session key, test with a synthetic post, select category rules, then consent and enable. The separate setup simulation works without an account or key. The product run on a synthetic feed exercises the real package with an offline provider. [Chrome walkthrough](../../experiments/browser-feasibility/evidence/chrome-feed-onboarding.md)
+In a fresh development profile, choose **Hide ads without a key**. Reopen settings and verify Pause and Resume without granting provider access. To evaluate other Hide rules with a separately authorized account, select a provider, grant the browser permission, save a session key, test with a synthetic post, select category rules, then consent and enable. The separate setup simulation works without an account or key. The product run on a synthetic feed exercises the real package with an offline provider. [Chrome walkthrough](../../experiments/browser-feasibility/evidence/chrome-feed-onboarding.md)
 
 ## Rebuild the submitted ZIPs
 
@@ -22,8 +22,8 @@ Compare the SHA-256 of each resulting `apps/extension/.output/clearedinextension
 | Field | Evidence for this preview |
 | --- | --- |
 | Store packages | Use the browser-specific ZIP identified in the inventory. AMO also needs `repository-source.zip` and the build instructions above. Select desktop platforms when evaluating this build. |
-| Short description | Choose which organic LinkedIn home-feed posts to collapse, using your own provider key and category rules. |
-| Storage permission | Stores preferences, consent and request counts locally. The selected provider key is held in privileged browser-session storage. Disconnect forgets the key. Clear all data resets local state. |
+| Short description | Hide labeled ads locally on the LinkedIn home feed. Other categories require your own provider key and consent. |
+| Storage permission | Stores preferences, consent and request counts locally. Category hide and correction counts and any selected provider key are held in privileged browser-session storage. Disconnect forgets the key. Clear all data resets local state. |
 | LinkedIn match | Only the top-frame desktop home feed at `www.linkedin.com/feed` or `/feed/`, including query variants, matches. Activated filters classify selected rendered organic post text. The optional Ads rule collapses posts using recognized disclosures locally. Users can reveal collapsed posts or pause filtering. |
 | Optional host permissions | The user grants access to their selected API origin for TypeSafe Jev, OpenAI or Anthropic. A fixed synthetic request tests that connection. Remote classification can incur charges on the user's account. |
 | Remote code and data | Code ships inside the ZIP. The CSP restricts API connections to the three provider origins and blocks remote scripts, objects and form submissions. Firefox declares optional `authenticationInfo` and `websiteContent` with no required data collection. Processing feed text requires an additional in-extension consent and enable action. The website has separate data practices. |

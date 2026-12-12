@@ -131,7 +131,10 @@ function setup() {
     expect(await send('SET_CONSENT', { consent })).toMatchObject({
       type: 'ACK',
     });
-    const enabled = await send('SET_ENABLED', { enabled: true });
+    const enabled = await send('SET_ENABLED', {
+      enabled: true,
+      expectedLocalAds: false,
+    });
     if (enabled.type !== 'ACK') throw new Error('setup failed');
     return enabled.enablementGeneration;
   }
@@ -148,6 +151,230 @@ function setup() {
 }
 
 describe('live home-feed broker', () => {
+  it('forgets remote consent on a paused Ads-only save and rejects a stale grant', async () => {
+    const h = setup();
+    await h.enable();
+    await h.send('SET_ENABLED', { enabled: false });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: false, consentGranted: true },
+    });
+    await h.send('SET_PREFERENCES', {
+      preferences: {
+        categoryModes: { technical_content: 'show', sponsored: 'hide' },
+      },
+    });
+    expect(await h.send('GET_SETTINGS')).toMatchObject({
+      settings: { enabled: false, consent: null },
+    });
+    expect(await h.send('SET_CONSENT', { consent })).toMatchObject({
+      error: { code: 'cancelled' },
+    });
+    await h.send('SET_PREFERENCES', { preferences: h.preferences });
+    expect(
+      await h.send('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
+    ).toMatchObject({
+      error: { code: 'consent_required' },
+    });
+    expect(h.classify).toHaveBeenCalledTimes(1);
+  });
+  it('rejects stale and unspecified remote enables but always permits pause', async () => {
+    const h = setup();
+    await h.enable();
+    const popup = { ...options, url: extension.popupUrl, tabId: null };
+    expect(
+      await h.send(
+        'SET_ENABLED',
+        { enabled: false, expectedLocalAds: true },
+        popup,
+      ),
+    ).toMatchObject({ type: 'ACK' });
+    const before = h.fixture.snapshot().broadcasts.length;
+    for (const fields of [
+      { enabled: true },
+      { enabled: true, expectedLocalAds: true },
+    ]) {
+      expect(await h.send('SET_ENABLED', fields, popup)).toMatchObject({
+        error: { code: 'cancelled' },
+      });
+    }
+    expect(h.fixture.snapshot().broadcasts).toHaveLength(before);
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: false, consentGranted: true },
+    });
+    await h.send('ENABLE_LOCAL_ADS');
+    await h.send('SET_ENABLED', { enabled: false });
+    expect(
+      await h.send(
+        'SET_ENABLED',
+        { enabled: true, expectedLocalAds: false },
+        popup,
+      ),
+    ).toMatchObject({ error: { code: 'cancelled' } });
+    expect(
+      await h.send(
+        'SET_ENABLED',
+        { enabled: true, expectedLocalAds: true },
+        popup,
+      ),
+    ).toMatchObject({ type: 'ACK' });
+    expect(h.classify).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])(
+    'preserves local enablement (%s) during setup, key replacement and disconnect',
+    async (enabled) => {
+      const h = setup();
+      await h.send('ENABLE_LOCAL_ADS');
+      if (!enabled) await h.send('SET_ENABLED', { enabled: false });
+      const before = h.fixture.snapshot().broadcasts.length;
+      await h.configure();
+      expect(await h.setKey()).toMatchObject({ type: 'ACK' });
+      expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+        status: { enabled, credentialConfigured: true, consentGranted: false },
+      });
+      expect(
+        await h.send('DISCONNECT_PROVIDER', { provider: config.provider }),
+      ).toMatchObject({ type: 'ACK' });
+      expect(h.fixture.snapshot().session).toEqual({});
+      expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+        status: {
+          enabled,
+          provider: null,
+          credentialConfigured: false,
+          consentGranted: false,
+        },
+      });
+      if (enabled) {
+        for (const message of h.fixture.snapshot().broadcasts.slice(before)) {
+          expect(message).toMatchObject({
+            type: 'STATUS_CHANGED',
+            status: { enabled: true, state: 'ready' },
+          });
+        }
+      }
+      expect(h.classify).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps local filtering active when an explicit provider setup test fails', async () => {
+    const h = setup();
+    await h.configure();
+    await h.send('ENABLE_LOCAL_ADS');
+    h.classify.mockRejectedValueOnce(new Error('invalid_credential'));
+    expect(await h.send('TEST_PROVIDER_CONNECTION')).toMatchObject({
+      error: { code: 'invalid_credential' },
+    });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: {
+        enabled: true,
+        state: 'ready',
+        consentGranted: false,
+        dailyRequestsUsed: 1,
+      },
+    });
+    expect(h.classify).toHaveBeenCalledTimes(1);
+  });
+  it('clears remote consent on local activation, aborts pending work and requires fresh consent for a remote rule', async () => {
+    const h = setup();
+    const enablementGeneration = await h.enable();
+    const started = deferred<AbortSignal>();
+    const finish = deferred<void>();
+    h.classify.mockImplementationOnce(async (input, ctx) => {
+      started.resolve(ctx.signal);
+      await finish.promise;
+      return answer(input);
+    });
+    const pending = h.send(
+      'CLASSIFY_POST',
+      { post, enablementGeneration },
+      feed,
+    );
+    const signal = await started.promise;
+    const local = await h.send('ENABLE_LOCAL_ADS');
+    if (local.type !== 'ACK') throw new Error('local mode failed');
+    expect(signal.aborted).toBe(true);
+    expect(await pending).toMatchObject({ error: { code: 'cancelled' } });
+    finish.resolve();
+    expect(h.fixture.snapshot().broadcasts.at(-2)).toMatchObject({
+      type: 'RESTORE_ALL',
+      reason: 'consent_withdrawn',
+    });
+    expect(await h.send('GET_SETTINGS')).toMatchObject({
+      settings: {
+        enabled: true,
+        consent: null,
+        provider: config.provider,
+        categoryModes: {
+          ...createDefaultSettings().categoryModes,
+          sponsored: 'hide',
+        },
+      },
+    });
+    expect(
+      await h.send(
+        'CLASSIFY_POST',
+        { post, enablementGeneration: local.enablementGeneration },
+        feed,
+      ),
+    ).toMatchObject({ error: { code: 'not_enabled' } });
+    await h.send('SET_PREFERENCES', {
+      preferences: {
+        dailyRequestLimit: 1,
+        estimatedCostCap: { amount: 1, currency: 'USD' },
+      },
+    });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: {
+        enabled: true,
+        credentialConfigured: true,
+        consentGranted: false,
+        state: 'ready',
+        dailyRequestsUsed: 2,
+        error: null,
+      },
+    });
+    await h.send('SET_PREFERENCES', {
+      preferences: { categoryModes: { job_posting: 'hide' } },
+    });
+    expect(h.fixture.snapshot().broadcasts.at(-2)).toMatchObject({
+      type: 'RESTORE_ALL',
+      reason: 'paused',
+    });
+    expect(
+      await h.send('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
+    ).toMatchObject({
+      error: { code: 'consent_required' },
+    });
+    expect(h.classify).toHaveBeenCalledTimes(2);
+  });
+  it('keeps keyless access independent of a retained session key and cleans up on permission revocation', async () => {
+    const h = setup();
+    await h.configure();
+    await h.send('ENABLE_LOCAL_ADS');
+    vi.spyOn(h.fixture.ports.trustedSessionStorage!, 'get').mockRejectedValue(
+      new Error('No session'),
+    );
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: {
+        enabled: true,
+        credentialConfigured: false,
+        state: 'ready',
+        error: null,
+      },
+    });
+    const before = h.fixture.snapshot().broadcasts.length;
+    h.fixture.setProviderPermission(config.provider, false);
+    await h.broker.permissionRemoved(config.provider);
+    expect(h.fixture.snapshot().session).toEqual({});
+    expect(h.fixture.snapshot().broadcasts.slice(before)).toMatchObject([
+      {
+        type: 'STATUS_CHANGED',
+        status: { enabled: true, state: 'ready', provider: null },
+      },
+    ]);
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: true, provider: null, consentGranted: false },
+    });
+    expect(h.classify).not.toHaveBeenCalled();
+  });
   it('pauses across tabs after key rejection and resumes only after recovery', async () => {
     const h = setup();
     const enablementGeneration = await h.enable();
@@ -162,7 +389,9 @@ describe('live home-feed broker', () => {
     expect(h.fixture.snapshot().local['clearedin.settings']).toMatchObject({
       settings: { enabled: false },
     });
-    expect(await h.send('SET_ENABLED', { enabled: true })).toMatchObject({
+    expect(
+      await h.send('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
+    ).toMatchObject({
       error: { code: 'invalid_credential' },
     });
     await h.send('CLASSIFY_POST', { post, enablementGeneration }, feed);
@@ -180,7 +409,9 @@ describe('live home-feed broker', () => {
     expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
       status: { enabled: false, error: null },
     });
-    expect(await h.send('SET_ENABLED', { enabled: true })).toMatchObject({
+    expect(
+      await h.send('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
+    ).toMatchObject({
       type: 'ACK',
     });
   });
@@ -259,7 +490,9 @@ describe('live home-feed broker', () => {
       error: { code: 'permission_denied' },
     });
     await h.configure();
-    expect(await h.send('SET_ENABLED', { enabled: true })).toMatchObject({
+    expect(
+      await h.send('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
+    ).toMatchObject({
       error: { code: 'consent_required' },
     });
     expect(
@@ -276,7 +509,10 @@ describe('live home-feed broker', () => {
     });
     expect(h.classify.mock.calls[0]![0].text).not.toBe(post.text);
     await h.send('SET_CONSENT', { consent });
-    const enabled = await h.send('SET_ENABLED', { enabled: true });
+    const enabled = await h.send('SET_ENABLED', {
+      enabled: true,
+      expectedLocalAds: false,
+    });
     expect(enabled.type).toBe('ACK');
     const reply = await h.send(
       'CLASSIFY_POST',

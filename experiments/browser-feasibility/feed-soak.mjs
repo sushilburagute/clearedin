@@ -387,7 +387,11 @@ async function checkMutationBurst({ feed, until, fixture }) {
 async function checkReloadFromJobs({ page, until, fixture, message }) {
   const feed = await openFeed(page, until, JOBS_URL);
   try {
-    await message({ type: 'SET_ENABLED', enabled: true });
+    await message({
+      type: 'SET_ENABLED',
+      enabled: true,
+      expectedLocalAds: false,
+    });
     const beforeTransition = fixture.counters().requests;
     await feed.evaluate(
       `history.pushState(null, '', ${JSON.stringify(FEED_URL)})`,
@@ -491,7 +495,11 @@ async function checkAds({ page, until, fixture, message, options }) {
   const firstAd = `article:has(${SPONSORED})`;
   try {
     const before = fixture.counters();
-    await message({ type: 'SET_ENABLED', enabled: true });
+    await message({
+      type: 'SET_ENABLED',
+      enabled: true,
+      expectedLocalAds: true,
+    });
     await until(
       () =>
         feed.evaluate(`document.querySelector('${firstAd}')?.hidden === true`),
@@ -533,6 +541,96 @@ async function checkAds({ page, until, fixture, message, options }) {
   }
 }
 
+async function checkKeyless({ page, until, options, message, fixture }) {
+  const feed = await openFeed(page, until);
+  try {
+    const before = fixture.counters();
+    const first = `article:has(${SPONSORED})`;
+    await options.evaluate(
+      "document.querySelector('#enable-local-ads').click()",
+    );
+    await until(
+      () => feed.evaluate(`document.querySelector('${first}').hidden`),
+      'fresh keyless ad collapse',
+    );
+    assert.equal(
+      await feed.evaluate(
+        `document.querySelectorAll('article[hidden]:not(:has(${SPONSORED}))').length`,
+      ),
+      0,
+    );
+    await feed.evaluate(
+      `document.querySelector('${first}').previousElementSibling.shadowRoot.querySelector('details button').click()`,
+    );
+    await waitVisible(feed, until, first, 'correction reveals the first ad');
+    await until(
+      async () =>
+        (await message({ type: 'GET_PUBLIC_STATUS' })).status.sessionActivity
+          ?.sponsored?.mistakes === 1,
+      'session correction stored',
+    );
+    const { status } = await message({ type: 'GET_PUBLIC_STATUS' });
+    assert.equal(status.provider, null);
+    assert.equal(status.consentGranted, false);
+    assert.equal(status.credentialConfigured, false);
+    assert.equal(status.dailyRequestsUsed, 0);
+    assert(status.sessionHiddenCount > 0);
+    assert.equal(
+      await options.evaluate(
+        "chrome.permissions.contains({origins:['https://api.typesafe.ai/*']})",
+      ),
+      false,
+    );
+    await options.evaluate(
+      "document.querySelector('#pause-filtering').click()",
+    );
+    await until(
+      () =>
+        feed.evaluate(`!document.querySelector('article[hidden],${OWNED}')`),
+      'local pause restores feed',
+    );
+    await until(
+      () =>
+        options.evaluate(
+          "Boolean(document.querySelector('#resume-local-ads:enabled'))",
+        ),
+      'ready to resume',
+    );
+    await options.evaluate(
+      "document.querySelector('#resume-local-ads').click()",
+    );
+    await feed.evaluate(
+      `document.querySelectorAll('${first}')[1].scrollIntoView({block:'center'})`,
+    );
+    await until(
+      () => feed.evaluate(`document.querySelectorAll('${first}')[1].hidden`),
+      'local resume collapses other ads',
+    );
+    assert.equal(
+      await feed.evaluate(`document.querySelector('${first}').hidden`),
+      false,
+    );
+    await message({ type: 'CLEAR_DATA' });
+    assert.equal(
+      (await message({ type: 'GET_PUBLIC_STATUS' })).status.sessionHiddenCount,
+      0,
+    );
+    assert.equal(fixture.counters().requests, before.requests);
+    assert.equal(
+      fixture.counters().unexpectedRequests,
+      before.unexpectedRequests,
+    );
+    return {
+      providerRequests: 0,
+      corrections: 1,
+      pauseAndResume: true,
+      reset: true,
+    };
+  } finally {
+    await feed.close();
+  }
+}
+
 export async function runFeedSoak({
   id,
   page,
@@ -555,10 +653,6 @@ export async function runFeedSoak({
       ),
     'disposable profile permission manager',
   );
-  await manager.evaluate(
-    `chrome.developerPrivate.addHostPermission(${JSON.stringify(id)}, 'https://api.typesafe.ai/*')`,
-  );
-  await manager.close();
   const options = await page(`chrome-extension://${id}/options.html`);
   async function message(request) {
     const reply = await options.evaluate(
@@ -574,6 +668,13 @@ export async function runFeedSoak({
     () => options.evaluate('Boolean(document.querySelector(".ci-category"))'),
     'packaged options ready',
   );
+  const keyless =
+    adsSmoke &&
+    (await checkKeyless({ page, until, options, message, fixture }));
+  await manager.evaluate(
+    `chrome.developerPrivate.addHostPermission(${JSON.stringify(id)}, 'https://api.typesafe.ai/*')`,
+  );
+  await manager.close();
   await message({
     type: 'SET_PROVIDER',
     provider: 'typesafe',
@@ -637,7 +738,11 @@ export async function runFeedSoak({
     };
   })()`);
   assert.equal(fixture.counters().requests, 0);
-  await message({ type: 'SET_ENABLED', enabled: true });
+  await message({
+    type: 'SET_ENABLED',
+    enabled: true,
+    expectedLocalAds: false,
+  });
   await until(
     () =>
       feed.evaluate(
@@ -808,5 +913,6 @@ export async function runFeedSoak({
     ...(historySize ? { historySize } : {}),
     ...(routeRecovery ? { routeRecovery } : {}),
     ...(adsRule ? { adsRule } : {}),
+    ...(keyless ? { keyless } : {}),
   };
 }

@@ -23,6 +23,43 @@ export async function checkSettings(openOptions, until, check, upgrade) {
       "document.querySelector('input[type=password]:enabled') !== null",
     )),
   );
+  await evaluate("document.querySelector('#enable-local-ads').click()");
+  await until(
+    () =>
+      evaluate("Boolean(document.querySelector('#pause-filtering:enabled'))"),
+    'keyless Ads enablement',
+  );
+  evaluate = await open();
+  check(
+    'keyless filtering persists after reopening options',
+    await evaluate(
+      "Boolean(document.querySelector('#pause-filtering:enabled'))",
+    ),
+  );
+  await evaluate("document.querySelector('#pause-filtering').click()");
+  await until(
+    () =>
+      evaluate("Boolean(document.querySelector('#resume-local-ads:enabled'))"),
+    'keyless Ads pause',
+  );
+  await evaluate("document.querySelector('#resume-local-ads').click()");
+  await until(
+    () =>
+      evaluate("Boolean(document.querySelector('#pause-filtering:enabled'))"),
+    'keyless Ads resume',
+  );
+  check(
+    'keyless resume needs no selected provider',
+    await evaluate(
+      "document.querySelector('#provider-title + p + form select').value === ''",
+    ),
+  );
+  await evaluate("document.querySelector('#pause-filtering').click()");
+  await until(
+    () =>
+      evaluate("Boolean(document.querySelector('#resume-local-ads:enabled'))"),
+    'paused before preference test',
+  );
   await evaluate(`(() => {
     const select = document.querySelector('.ci-category select');
     select.value = 'hide';

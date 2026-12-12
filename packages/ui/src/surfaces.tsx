@@ -7,12 +7,16 @@ import {
   type ReactNode,
 } from 'react';
 import { CATEGORY_DEFINITIONS } from '@clearedin/taxonomy';
-import type {
-  CategoryModes,
-  PreferencesPatch,
-  ProviderId,
-  Settings,
+import {
+  isLocalAdsOnly,
+  REMOTE_CATEGORY_IDS,
+  type CategoryModes,
+  type PreferencesPatch,
+  type ProviderId,
+  type Settings,
 } from '@clearedin/contracts';
+import { SessionInsights } from './insights';
+import { PRESETS } from './presets';
 import { Button, CategoryControl, Notice } from './controls';
 import { PROVIDER_LABELS } from './catalog';
 import {
@@ -68,6 +72,7 @@ export function PopupSurface({
     return () => controller.dispose();
   }, [controller]);
   const status = state.status;
+  const adsOnly = status && isLocalAdsOnly(status);
   const reset = status && resetCopy(status);
   return (
     <Frame popup demo={mode === 'demo'}>
@@ -101,49 +106,55 @@ export function PopupSurface({
               estimated daily cost cap under Usage limits, and save.
             </p>
           )}
-          <dl className="ci-stats">
-            <div>
-              <dt>Provider</dt>
-              <dd>
-                {status.provider
-                  ? PROVIDER_LABELS[status.provider]
-                  : 'Not selected'}
-                {status.model && ` / ${status.model}`}
-              </dd>
-            </div>
-            {mode === 'demo' && (
+          {mode === 'connected' && <SessionInsights status={status} />}
+          {(!adsOnly || status.dailyRequestsUsed > 0) && (
+            <dl className="ci-stats">
               <div>
-                <dt>Hidden this session</dt>
-                <dd>{status.sessionHiddenCount}</dd>
+                <dt>Provider</dt>
+                <dd>
+                  {status.provider
+                    ? PROVIDER_LABELS[status.provider]
+                    : 'Not selected'}
+                  {status.model && ` / ${status.model}`}
+                </dd>
               </div>
-            )}
-            <div>
-              <dt>Requests remaining today</dt>
-              <dd>
-                {Math.max(
-                  0,
-                  status.dailyRequestLimit - status.dailyRequestsUsed,
-                )}{' '}
-                of {status.dailyRequestLimit}
-              </dd>
-            </div>
-          </dl>
-          {reset && <p className="ci-muted">{reset}</p>}
+              {mode === 'demo' && (
+                <div>
+                  <dt>Hidden this session</dt>
+                  <dd>{status.sessionHiddenCount}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Requests remaining today</dt>
+                <dd>
+                  {Math.max(
+                    0,
+                    status.dailyRequestLimit - status.dailyRequestsUsed,
+                  )}{' '}
+                  of {status.dailyRequestLimit}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {reset && (!adsOnly || status.dailyRequestsUsed > 0) && (
+            <p className="ci-muted">{reset}</p>
+          )}
           {status.error?.retryAfterMs !== undefined && (
             <p>
               Retry after {Math.ceil(status.error.retryAfterMs / 1000)} seconds.
             </p>
           )}
           {(status.enabled ||
-            (mode !== 'unavailable' && status.consentGranted)) && (
+            (mode !== 'unavailable' && (status.consentGranted || adsOnly))) && (
             <Button
               disabled={
                 state.busy ||
                 (!status.enabled &&
-                  (!status.credentialConfigured ||
-                    status.error?.code === 'invalid_credential' ||
+                  ((!adsOnly &&
+                    (!status.credentialConfigured ||
+                      status.error?.code === 'invalid_credential' ||
+                      !status.consentGranted)) ||
                     !Object.values(status.categoryModes).includes('hide') ||
-                    !status.consentGranted ||
                     status.state === 'unavailable'))
               }
               onClick={() => void controller.setEnabled(!status.enabled)}
@@ -241,6 +252,11 @@ function PreferencesForm({
     cap !== savedCap || (cap !== '' && currency !== savedCurrency);
   const dirty =
     changedCategories.length > 0 || limit !== savedLimit || changedCap;
+  const needsProvider = REMOTE_CATEGORY_IDS.some((id) => modes[id] === 'hide');
+  const summary = (mode: 'always_show' | 'hide') =>
+    CATEGORY_DEFINITIONS.filter(({ id }) => modes[id] === mode)
+      .map(({ label }) => label)
+      .join(', ') || 'None';
   useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   function discard() {
     setRuleEdits({});
@@ -275,12 +291,75 @@ function PreferencesForm({
         </h2>
         <p>
           Choose Hide to collapse matching posts. Always show takes priority
-          when several categories match. Show normally leaves the decision to
-          your other rules.
+          when several categories match. Labeled ads follow only the Ads rule,
+          even if another category is set to Always show. Show normally leaves
+          the decision to your other rules.
         </p>
         <p>
           Ads use the feed’s disclosure label. Ad text stays in your browser.
         </p>
+        <div
+          className="ci-presets"
+          role="group"
+          aria-labelledby="presets-title"
+        >
+          <h3 id="presets-title">Start with a preset</h3>
+          <p>
+            Choosing a preset replaces your draft rules. Edit them before
+            saving. Your usage limits stay the same.
+          </p>
+          <div className="ci-actions">
+            {PRESETS.map(({ name, modes: preset }) => (
+              <Button
+                key={name}
+                className="ci-secondary"
+                disabled={busy}
+                aria-pressed={CATEGORY_DEFINITIONS.every(
+                  ({ id }) => modes[id] === preset[id],
+                )}
+                onClick={() =>
+                  setRuleEdits(
+                    Object.fromEntries(
+                      CATEGORY_DEFINITIONS.filter(
+                        ({ id }) => preset[id] !== settings.categoryModes[id],
+                      ).map(({ id }) => [id, preset[id]]),
+                    ),
+                  )
+                }
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <div
+            className="ci-rule-preview"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <p>
+              <strong>Hide</strong> · {summary('hide')}
+            </p>
+            <p>
+              <strong>Always show</strong> · {summary('always_show')}
+            </p>
+            {needsProvider && (
+              <p>
+                {settings.enabled && settings.consent?.status !== 'granted'
+                  ? 'Saving pauses local filtering. Connect a provider and record consent before enabling these rules.'
+                  : settings.enabled
+                    ? 'Saving applies these rules to your feed immediately.'
+                    : 'These rules need a provider and your consent to filter posts.'}
+              </p>
+            )}
+            {isLocalAdsOnly({ categoryModes: modes }) && (
+              <p>
+                Ads use local labels only.{' '}
+                {settings.consent?.status === 'granted' &&
+                  'Saving withdraws provider consent.'}
+              </p>
+            )}
+          </div>
+        </div>
         {CATEGORY_DEFINITIONS.map((category) => (
           <CategoryControl
             key={category.id}
@@ -450,8 +529,12 @@ export function OptionsSurface({
   }, [providerId, modelId]);
   const connectionReady =
     configured && state.permission && state.status?.credentialConfigured;
-  const canConsent = connectionReady && state.test === 'passed' && !unsaved;
   const hasConsent = state.status?.consentGranted === true;
+  const adsOnly = state.status && isLocalAdsOnly(state.status);
+  const canConsent =
+    connectionReady && state.test === 'passed' && !unsaved && !adsOnly;
+  const localAds = adsOnly && !hasConsent;
+  const capped = !!state.settings?.estimatedCostCap;
   const feedback = (section: typeof state.feedbackSection) => (
     <OptionsFeedback
       error={section === state.feedbackSection ? state.error : null}
@@ -491,13 +574,6 @@ export function OptionsSurface({
           into this build.
         </Notice>
       )}
-      {!localOnly && (
-        <p>
-          {environment.mode === 'demo'
-            ? 'Try provider setup, category rules, and consent using simulated settings.'
-            : 'Connect your provider, choose the posts to hide, and review what leaves your browser. Filtering starts when you enable it.'}
-        </p>
-      )}
       {state.loading && <p role="status">Loading settings…</p>}
       {feedback('settings')}
       {state.error && state.feedbackSection === 'settings' && (
@@ -509,13 +585,6 @@ export function OptionsSurface({
           Reload settings
         </Button>
       )}
-      <nav className="ci-settings-nav" aria-label="Settings sections">
-        {localOnly && preferenceLinks}
-        <a href="#provider-title">Provider setup</a>
-        {!localOnly && preferenceLinks}
-        <a href="#consent-title">Consent</a>
-        <a href="#data-title">Data and diagnostics</a>
-      </nav>
       {state.status && (
         <section aria-labelledby="activity-title">
           <h2 id="activity-title">
@@ -531,11 +600,61 @@ export function OptionsSurface({
                 and save.
               </p>
             )}
-          <p>
-            {state.status.dailyRequestsUsed} of {state.status.dailyRequestLimit}{' '}
-            daily requests used. Cost unavailable in public status.
-          </p>
-          {reset && <p>{reset}</p>}
+          {!localOnly &&
+            state.settings &&
+            !localAds &&
+            state.status.state !== 'unavailable' && (
+              <div className="ci-local-ads">
+                <h3>Ads only</h3>
+                <p>
+                  Hide Sponsored or Promoted posts locally. No provider
+                  requests.
+                </p>
+                <p id="local-effects">
+                  This replaces all category rules and withdraws provider
+                  consent.{' '}
+                  {state.status.provider &&
+                    'Your limits and any saved session key stay in place.'}
+                </p>
+                <Button
+                  id="enable-local-ads"
+                  aria-describedby="local-effects"
+                  disabled={state.busy || unsaved}
+                  onClick={() => {
+                    credentialForm.current?.reset();
+                    setConsentChecked(false);
+                    void controller.enableLocalAds();
+                  }}
+                >
+                  Hide ads without a key
+                </Button>
+                {unsaved && (
+                  <p>
+                    <a href="#save-preferences">Save or discard your edits</a>{' '}
+                    before switching to Ads only.
+                  </p>
+                )}
+              </div>
+            )}
+          {localAds && !localOnly && !state.status.enabled && (
+            <>
+              <Button
+                id="resume-local-ads"
+                disabled={
+                  state.busy || unsaved || state.status.state === 'unavailable'
+                }
+                onClick={() => void controller.setEnabled(true)}
+              >
+                Resume ad filtering
+              </Button>
+              {unsaved && (
+                <p>
+                  <a href="#save-preferences">Save or discard your edits</a>{' '}
+                  before resuming.
+                </p>
+              )}
+            </>
+          )}
           {state.status.error?.retryAfterMs !== undefined && (
             <p>
               Retry after {Math.ceil(state.status.error.retryAfterMs / 1000)}{' '}
@@ -544,6 +663,7 @@ export function OptionsSurface({
           )}
           {state.status.enabled && (
             <Button
+              id="pause-filtering"
               disabled={state.busy}
               onClick={() => void controller.setEnabled(false)}
             >
@@ -551,18 +671,51 @@ export function OptionsSurface({
             </Button>
           )}
           {feedback('activity')}
+          {(state.status.provider || state.status.dailyRequestsUsed > 0) && (
+            <>
+              <p>
+                {state.status.dailyRequestsUsed} of{' '}
+                {state.status.dailyRequestLimit} daily requests used. {reset}
+              </p>
+              <a href="#limits-title">Review usage limits</a>
+            </>
+          )}
+          {environment.mode === 'connected' && (
+            <>
+              <SessionInsights status={state.status} />
+              <Button
+                className="ci-secondary"
+                disabled={state.busy}
+                onClick={() => void controller.refresh()}
+              >
+                Refresh activity
+              </Button>
+            </>
+          )}
         </section>
       )}
+      <nav className="ci-settings-nav" aria-label="Settings sections">
+        {localOnly && preferenceLinks}
+        <a href="#provider-title">Provider setup</a>
+        {!localOnly && preferenceLinks}
+        <a href="#consent-title">Consent</a>
+        <a href="#data-title">Data and diagnostics</a>
+      </nav>
       {localOnly && preferences}
       <SetupSection
         id="provider-title"
-        title={localOnly ? 'Provider setup requirements' : 'Connect a provider'}
+        title={
+          localOnly
+            ? 'Provider setup requirements'
+            : 'Connect a provider for other categories'
+        }
         collapsed={localOnly}
       >
         <p>
-          Selected rendered post text and packaged classification instructions
-          go to your chosen provider. Post bodies may contain personal
-          information. ClearedIn’s website does not receive your feed or key.
+          Skip this section for Ads only. With your consent, other Hide rules
+          send selected post text and classification instructions to your
+          provider. Post bodies may contain personal information. ClearedIn’s
+          website does not receive your feed or key.
         </p>
         <form
           onSubmit={(event) => {
@@ -650,7 +803,8 @@ export function OptionsSurface({
         <p>
           Your API key stays in extension session storage and authenticates
           requests to your selected provider. Closing the browser clears the
-          key. Enter it again after restarting the browser.
+          key. Enter it again after restarting the browser. Saving a key pauses
+          provider filtering and requires fresh consent for provider use.
         </p>
         <form
           ref={credentialForm}
@@ -698,13 +852,21 @@ export function OptionsSurface({
           Test with synthetic text
         </h3>
         <p>
-          The packaged synthetic connection test contains no feed text. A real
-          provider test may incur a charge and count toward limits.
+          The test sends a fixed example without feed text. Each attempt,
+          including a failed test, can count toward your daily limit and your
+          provider bill.
         </p>
+        {capped && (
+          <p className="ci-notice">
+            The saved cost cap blocks all provider requests. Clear the cap in{' '}
+            <a href="#limits-title">Usage limits</a> and save before testing.
+          </p>
+        )}
         <Button
           disabled={
             state.busy ||
             unsaved ||
+            capped ||
             !configured ||
             !state.permission ||
             !state.status?.credentialConfigured
@@ -755,7 +917,7 @@ export function OptionsSurface({
           </p>
         ) : (
           <p>
-            When filtering is enabled,{' '}
+            When you enable Hide rules beyond Ads,{' '}
             {recipient?.label ?? 'your chosen provider'} receives visible post
             text and classification instructions to apply your rules on the
             desktop LinkedIn home feed. Provider billing and retention policies
@@ -767,7 +929,7 @@ export function OptionsSurface({
             Messages, comments and author details are excluded from extraction.
             Post text itself can contain names and other personal information.
             Classification thresholds are experimental and can hide a post
-            incorrectly. Use Reveal to read it again.
+            incorrectly. Use Show to read it again.
           </p>
         )}
         {recipient?.retentionUrl ? (
@@ -781,6 +943,13 @@ export function OptionsSurface({
             Save your provider to review its data handling and record consent.
           </p>
         ) : null}
+        {localAds && !unsaved && (
+          <p>
+            Local ad filtering needs no provider consent. To filter other
+            categories, <a href="#categories-title">choose another Hide rule</a>{' '}
+            and save it first.
+          </p>
+        )}
         {unsaved && (
           <p>
             <a href="#save-preferences">Save or discard your edits</a> before
@@ -859,8 +1028,8 @@ export function OptionsSurface({
             </p>
           )}
         <p>
-          Declining leaves your feed untouched. Withdraw consent or pause at any
-          time to stop new requests and restore hidden posts.
+          Withdraw consent or pause at any time to stop new requests and restore
+          hidden posts.
         </p>
       </SetupSection>
       <section aria-labelledby="data-title">
@@ -869,8 +1038,8 @@ export function OptionsSurface({
         </h2>
         <p>
           Disconnect removes the selected session credential and disables
-          filtering. Global request accounting remains until its normal
-          retention expires.
+          provider filtering. Ads only can keep running. Global request
+          accounting remains until its normal retention expires.
         </p>
         <Button
           className="ci-secondary"

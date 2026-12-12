@@ -1,6 +1,7 @@
 import {
   REMOTE_CATEGORY_IDS,
   createDefaultSettings,
+  isLocalAdsOnly,
   type SettingsStore,
   type SettingsSnapshot,
 } from '@clearedin/contracts';
@@ -24,7 +25,11 @@ export function createSettingsStore(context: StorageContext): SettingsStore {
           providerChanged || previous.settings.model !== parsed.model;
         if (providerChanged) {
           parsed.consent = null;
-          parsed.enabled = false;
+          parsed.enabled =
+            parsed.enabled &&
+            previous.settings.enabled &&
+            isLocalAdsOnly(previous.settings) &&
+            isLocalAdsOnly(parsed);
         }
         const consentChanged =
           JSON.stringify(previous.settings.consent) !==

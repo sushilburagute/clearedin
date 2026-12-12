@@ -20,10 +20,16 @@ pnpm install --frozen-lockfile
 | Chrome  | `pnpm package:chrome`  | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `apps/extension/.output/chrome-mv3`.                                                                      |
 | Firefox | `pnpm package:firefox` | Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `apps/extension/.output/firefox-mv3/manifest.json`. Firefox removes the temporary add-on when it restarts. |
 
-## Enable filtering
+## Hide labeled ads without a key
+
+Open extension settings and choose **Hide ads without a key**. This replaces your category rules and withdraws provider consent. It keeps your limits and any session key. **Disconnect provider** removes the key. Ads only checks for visible Sponsored or Promoted labels in your browser. You can pause and resume without a provider.
+
+Use the demo and offline fixtures while permission for live testing is unresolved. [LinkedIn restricts extensions that modify its site](https://www.linkedin.com/help/linkedin/answer/a1341387).
+
+## Set up other Hide rules
 
 1. Open **ClearedIn Development** from the extension menu and choose **Set up feed filtering**.
 2. Choose a model provider, grant the requested permission, and [add and test your API key](/api-keys/).
 3. [Choose **Hide** for at least one category](/filtering/), set a daily request limit, then select **Save rules and limits**. Leave the optional cost cap blank. This preview cannot estimate provider costs, so any cap blocks all requests, including tests.
 4. Review what the provider receives, check the consent box, select **Record consent**, then **Enable filtering**.
-5. Open or reload the LinkedIn home feed in the same desktop browser profile.
+5. Use **Pause filtering** to restore hidden posts and stop new requests.
