@@ -744,6 +744,35 @@ export async function runFeedSoak({
     assert.equal(checkpoints.length, 5, 'Every timed liveness probe ran');
   const pageLongTasks = await feed.evaluate('window.finishSoakTiming()');
   await feed.close();
+  // Only the disposable, paused fixture may replace history. Restart its
+  // worker so the probe also exercises loading the persisted ledger.
+  const historySize = Number(process.env.CLEAREDIN_ROUTE_HISTORY ?? 0);
+  if (historySize) {
+    assert(
+      routeSmoke &&
+        Number.isInteger(historySize) &&
+        historySize > 0 &&
+        historySize <= 10000,
+    );
+    await options.evaluate(`(async () => {
+      const key = 'clearedin.usage';
+      const ledger = (await chrome.storage.local.get(key))[key];
+      const sample = ledger.entries.at(-1);
+      ledger.entries = Array.from({ length: ${historySize} }, (_, i) => ({
+        ...sample, requestId: 'fixture-' + i,
+      }));
+      await chrome.storage.local.set({ [key]: ledger });
+    })()`);
+    await options.send('ServiceWorker.enable');
+    await options.send('ServiceWorker.stopAllWorkers');
+    await options.send('ServiceWorker.disable');
+    await until(
+      async () =>
+        (await message({ type: 'GET_PUBLIC_STATUS' })).status
+          .dailyRequestsUsed === historySize,
+      'restarted worker counted the seeded history',
+    );
+  }
   const routeRecovery =
     routeSmoke &&
     (await checkReloadFromJobs({ page, until, fixture, message }));
@@ -774,6 +803,7 @@ export async function runFeedSoak({
     halfTime,
     active,
     afterPause: final,
+    ...(historySize ? { historySize } : {}),
     ...(routeRecovery ? { routeRecovery } : {}),
     ...(adsRule ? { adsRule } : {}),
   };

@@ -10,7 +10,6 @@ import {
 } from '@clearedin/contracts';
 import {
   MIGRATION_BACKUP_KEY,
-  USAGE_KEY,
   SETTINGS_KEY,
   StorageError,
   checkResetGeneration,
@@ -19,7 +18,7 @@ import {
 } from './core';
 import { createSettingsStore } from './settings';
 import { createCredentialStore } from './credentials';
-import { createUsageStore } from './usage';
+import { clearUsage, createUsageStore } from './usage';
 import { createClassificationCache, createDiagnosticsBuffer } from './memory';
 
 export {
@@ -171,7 +170,7 @@ export function createStorage(input: {
         // Use the session port even if its capability flags have been revoked.
         await browser.trustedSessionStorage?.clear();
         await context.saveSettings(snapshot);
-        await context.local.remove(USAGE_KEY);
+        await clearUsage(context);
         await context.local.remove(MIGRATION_BACKUP_KEY);
         return snapshot;
       }, true);

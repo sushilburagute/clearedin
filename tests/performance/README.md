@@ -22,6 +22,19 @@ Add `--ads-smoke` to save **Ads → Hide** in the packaged extension settings af
 
 The fixture reports concurrent HTTP requests at the provider boundary. Internal scheduler and classification-cache high-water marks, retained-object attribution and live provider timing require separate measurements. Retain the report with its trace files for reproduction.
 
+### December 12, 2026 — request history after a worker restart
+
+Set `CLEAREDIN_ROUTE_HISTORY=3000` and `CLEAREDIN_SOAK_MINUTES=0.05` and run `node experiments/browser-feasibility/browser-runner.mjs chrome --soak --route-smoke --ads-smoke`. After Pause, the disposable fixture seeds the requested number of synthetic reservations, stops the worker and checks the count through public status before the route probe. Leave the history variable unset for a normal soak.
+
+On Windows 10.0.26300, i7-13650HX, 23.7 GiB and Chrome 158.0.8127.108, three fresh profiles per ZIP recorded these classification and hide times in milliseconds, including polling. The fixture uses a local TypeSafe response and a 100,000 request limit.
+
+| Chrome ZIP SHA-256                                               | Reload           | 120-node burst   |
+| ---------------------------------------------------------------- | ---------------- | ---------------- |
+| 3635b7160bd211811b6669591cb17ed03c14d60aa0bc9a11b8cfa763497115e0 | 2748, 2854, 3375 | 4344, 5144, 5584 |
+| e9ca49bc034f7be90a81fc840eeb4420d0b3c413f199dfdbf9ae5cb559a56d0f | 870, 548, 547    | 2061, 1409, 1413 |
+
+Reusing validated history in the single background writer and avoiding unchanged writes brought the median below two seconds in both probes. One burst still exceeded the target. All six runs restored 200 posts on Pause, sent zero Ads-only requests and saw no unexpected fixture traffic. These short runs cannot establish p95 or live latency. Each accepted reservation still writes the whole ledger before dispatch.
+
 ### December 8, 2026 — Chrome 158 on Windows
 
 The [packaged run](../../experiments/browser-feasibility/evidence/chrome-feed-soak.json) completed 3,508 recycling/removal cycles in 1,800.354 seconds. The fixture recorded 2,992 synthetic provider requests, a maximum of two in flight and zero unexpected requests. Each of the five timed probes reached the provider exactly once. Classification and hide took 115, 329, 543, 657 and 1,306 ms. Show restored the first four probes in 3–5 ms. The final Pause restored all 200 posts in 285 ms, within the 500 ms cross-tab target. This single pause exceeded 100 ms and cannot establish a p95.

@@ -1,9 +1,38 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { USAGE_KEY, createStorage } from '../src';
 import { attempt, harness } from './helpers';
 
 const dollars = (amount: number) => ({ amount, currency: 'USD' });
 describe('durable request accounting', () => {
+  it('does not transfer the ledger again for status and token-only results', async () => {
+    const { storage, local, setNow, restart } = harness();
+    const read = vi.spyOn(local, 'get');
+    const write = vi.spyOn(local, 'set');
+    await storage.usage.reserve(attempt('first'));
+    setNow('2026-11-16T16:00:00Z');
+    await storage.usage.reconcile('first', { inputTokens: 1 }, 0);
+    expect((await storage.public.readStatus()).dailyRequestsUsed).toBe(1);
+    expect(read.mock.calls.filter(([key]) => key === USAGE_KEY)).toHaveLength(
+      1,
+    );
+    expect(write.mock.calls.filter(([key]) => key === USAGE_KEY)).toHaveLength(
+      1,
+    );
+    setNow('2026-11-17T00:01:00Z');
+    expect((await storage.usage.read()).attempts).toBe(0);
+    setNow('2026-11-16T17:00:00Z');
+    expect((await restart().usage.read()).attempts).toBe(0);
+  });
+  it('forgets cached reservations on both clear paths across facades', async () => {
+    const { storage, clock, browser } = harness();
+    const other = createStorage({ browser, clock, timeZone: 'UTC' });
+    await storage.usage.reserve(attempt('one'));
+    await other.usage.clear(0);
+    expect((await storage.usage.read()).attempts).toBe(0);
+    await other.usage.reserve(attempt('two'));
+    await storage.clearAll();
+    expect((await other.usage.read()).attempts).toBe(0);
+  });
   it('serializes racing reservations across callers and facades', async () => {
     const fixture = harness();
     const second = createStorage({
