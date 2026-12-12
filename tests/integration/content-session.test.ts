@@ -213,12 +213,12 @@ async function harness(
     original,
     mutate: (records: Partial<MutationRecord>[]) =>
       mutate?.(records as MutationRecord[], {} as MutationObserver),
-    intersect: (target: Element = post) =>
+    intersect: (target: Element = post, isIntersecting = true) =>
       intersect?.(
         [
           {
             target,
-            isIntersecting: true,
+            isIntersecting,
           } as unknown as IntersectionObserverEntry,
         ],
         {} as IntersectionObserver,
@@ -239,6 +239,35 @@ async function harness(
 }
 
 describe('real DOM adapter + content session + synthetic classifier + policy', () => {
+  it('keeps Show local across scrolling, expansion and pause until a card is recycled', async () => {
+    const h = await harness();
+    const card = h.root.querySelector('article')!;
+    const attempts = () =>
+      h.requests.filter((type) => type === 'CLASSIFY_POST');
+    expect(card.hidden).toBe(true);
+    card.previousElementSibling!.shadowRoot!.querySelector('button')!.click();
+    h.intersect(card, false);
+    h.intersect(card);
+    await vi.advanceTimersByTimeAsync(40);
+    const body = card.querySelector('.update-components-text')!;
+    body.textContent += ' Expanded post';
+    h.mutate([{ type: 'characterData', target: body.firstChild! }]);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(attempts()).toHaveLength(1);
+    h.pause();
+    h.update({ enablementGeneration: 3 });
+    await vi.advanceTimersByTimeAsync(40);
+    h.intersect(card);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(card.hidden).toBe(false);
+    expect(attempts()).toHaveLength(1);
+    card.setAttribute('data-urn', 'urn:li:activity:456');
+    h.mutate([{ type: 'attributes', attributeName: 'data-urn', target: card }]);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(attempts()).toHaveLength(2);
+    expect(card.hidden).toBe(true);
+    h.session.dispose();
+  });
   it('recovers on the same feed after unrelated mutations and a large legitimate append', async () => {
     const h = await harness();
     const first = h.root.querySelector('article')!;

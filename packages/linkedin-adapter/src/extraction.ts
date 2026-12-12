@@ -1,6 +1,9 @@
 import { MAX_POST_CHARACTERS } from '@clearedin/contracts';
 import type { ExtractionCompleteness } from '@clearedin/contracts';
 
+const EDITOR =
+  '[contenteditable]:not([contenteditable="false" i]), [role~="textbox" i], [role~="searchbox" i]';
+
 /** Packaged, conservative selector assumptions; live LinkedIn compatibility is unverified. */
 export const SELECTORS = {
   feed: '[role="feed"], .scaffold-finite-scroll__content',
@@ -10,8 +13,7 @@ export const SELECTORS = {
   preview: '.feed-shared-article__title',
   sponsored:
     '.feed-shared-actor__sub-description, .update-components-actor__sub-description',
-  excluded:
-    '[data-clearedin-owned], .comments-comments-list, .comments-comment-item, .social-details-social-counts, .feed-shared-actor, .update-components-actor, .msg-overlay-list-bubble, script, style, template, button, input, textarea, select, [contenteditable="true"]',
+  excluded: `[data-clearedin-owned], .comments-comments-list, .comments-comment-item, .social-details-social-counts, .feed-shared-actor, .update-components-actor, .msg-overlay-list-bubble, script, style, template, button, input, textarea, select, ${EDITOR}`,
 } as const;
 
 export interface ExtractedContent {
@@ -219,7 +221,7 @@ function readPostContent(
 }
 
 export function extractPostContent(post: Element): ExtractedContent | null {
-  if (!validPostTree(post)) return null;
+  if (post.closest(EDITOR) || !validPostTree(post)) return null;
   const labels = Array.from(post.querySelectorAll(SELECTORS.sponsored));
   return readPostContent(post, hasSponsoredDisclosure(post, labels));
 }
@@ -236,6 +238,7 @@ const localAdContent: ExtractedContent = Object.freeze({
 export function extractLivePostContent(
   post: Element,
 ): ExtractedContent | 'skip' | null {
+  if (post.closest(EDITOR)) return 'skip';
   if (!validPostTree(post)) return null;
   const labels = Array.from(post.querySelectorAll(SELECTORS.sponsored));
   if (hasSponsoredDisclosure(post, labels)) return localAdContent;

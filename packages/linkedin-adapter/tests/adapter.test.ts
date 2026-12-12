@@ -191,6 +191,27 @@ describe('feed extraction', () => {
     );
     h.stop();
   });
+  it.each([true, false])(
+    'excludes editable drafts inside and around cards (live=%s)',
+    (adsUseLocalDisclosure) => {
+      const h = harness(SYNTHETIC_FEED_HTML, { adsUseLocalDisclosure });
+      h.post
+        .querySelector('.update-components-actor__sub-description')!
+        .remove();
+      const body = h.post.querySelector('.update-components-text')!;
+      body.innerHTML =
+        '<span contenteditable="false">Public text</span><span contenteditable>Draft 1</span><span contenteditable="plaintext-only">Draft 2</span><span role="textbox">Draft 3</span>';
+      const content = h.adapter.extract(h.post)!;
+      expect(content.text).toContain('Public text');
+      expect(content.digestInput).not.toContain('Draft');
+      body.setAttribute('contenteditable', '');
+      expect(h.adapter.extract(h.post)?.text).not.toContain('Public text');
+      body.removeAttribute('contenteditable');
+      h.root.setAttribute('contenteditable', 'plaintext-only');
+      expect(h.adapter.extract(h.post)).toBeNull();
+      h.stop();
+    },
+  );
   it('separates visible quote context without quoted author metadata', () => {
     const h = harness(SYNTHETIC_REPOST_HTML);
     const content = extractPostContent(h.post)!;
@@ -345,12 +366,8 @@ describe('lifecycle, identity and reversible rendering', () => {
     // An explicitly revealed card stays visible across state eviction.
     h.intersect(cards[1]!);
     await Promise.resolve();
-    const returnedRevealed = h.posts.at(-1)!;
-    expect(returnedRevealed.text).toBe('Synthetic post 1');
-    expect(returnedRevealed.identity.nodeGeneration).not.toBe(
-      h.posts[1]!.identity.nodeGeneration,
-    );
-    h.adapter.apply(returnedRevealed.identity, hide);
+    expect(h.posts.at(-1)!.identity).toBe(returned);
+    h.adapter.apply(h.posts[1]!.identity, hide);
     expect(cards[1]!.hidden).toBe(false);
     h.adapter.restoreAll();
     expect(cards[0]!.hidden).toBe(false);
@@ -589,9 +606,8 @@ describe('lifecycle, identity and reversible rendering', () => {
       'Expanded synthetic text';
     h.mutate();
     await h.flush();
-    const expanded = h.posts.at(-1)!.identity;
-    expect(expanded.nodeGeneration).not.toBe(first.nodeGeneration);
-    h.adapter.apply(expanded, hide);
+    expect(h.posts).toHaveLength(1);
+    h.adapter.apply(first, hide);
     expect(h.post.hidden).toBe(false);
     h.stop();
   });
@@ -624,9 +640,8 @@ describe('lifecycle, identity and reversible rendering', () => {
     await h.flush();
     h.intersect();
     await h.flush();
-    const resumed = h.posts.at(-1)!.identity;
-    expect(resumed.nodeGeneration).not.toBe(first.nodeGeneration);
-    h.adapter.apply(resumed, hide);
+    expect(h.posts).toHaveLength(1);
+    h.adapter.apply(first, hide);
     expect(h.post.hidden).toBe(false);
     h.post.setAttribute('data-urn', 'urn:li:activity:9999');
     h.mutate();
@@ -680,9 +695,8 @@ describe('lifecycle, identity and reversible rendering', () => {
       'Expanded synthetic post with no source ID';
     h.mutate();
     await h.flush();
-    const expanded = h.posts.at(-1)!.identity;
-    expect(expanded.nodeGeneration).not.toBe(id.nodeGeneration);
-    h.adapter.apply(expanded, hide);
+    expect(h.posts).toHaveLength(1);
+    h.adapter.apply(id, hide);
     expect(h.post.hidden).toBe(false);
     h.stop();
   });
