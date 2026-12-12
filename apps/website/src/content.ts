@@ -93,7 +93,7 @@ export const pages = [
         title: 'Connect and enable',
         paragraphs: [
           'In extension settings, save a provider, grant access to its API, save your session key and run the synthetic connection test.',
-          'Choose Hide for at least one category and select Save rules and limits. Review the disclosure, check the consent box, select Record consent and then Enable filtering. Open or reload the desktop LinkedIn home feed.',
+          'Choose Hide for an organic category and select Save rules and limits. Review the disclosure, check the consent box, select Record consent and then Enable filtering. Use offline fixtures until live testing is approved.',
         ],
       },
       {

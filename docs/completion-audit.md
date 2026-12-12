@@ -6,6 +6,8 @@ Run `node scripts/check-deployment.mjs` after production deployment. The probe m
 
 On December 12 all four documentation routes lacked a Content Security Policy header. The static build includes a fallback policy before any scripts. Verify the response header after deployment because a meta policy cannot enforce `frame-ancestors`. The shared frame denial header provides an additional safeguard.
 
+After the fix deployed on December 12, the public probe passed. All four guides returned the docs policy including frame denial, and the demo included inline rule outcomes. The check covers HTTP responses and static markup. It does not verify provider access, hosting retention or store availability.
+
 ## December 8 launch candidate
 
 The public extension release is **on hold**. The [release ledger](release/gates.json) lists each outstanding decision. The following checks used local builds and synthetic posts.
