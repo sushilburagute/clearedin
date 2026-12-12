@@ -19,6 +19,8 @@ Compare the SHA-256 of each resulting `apps/extension/.output/clearedinextension
 
 ## Listing and disclosure inputs
 
+Review the [listing and captions](store-listing.md), [data disclosures](data-disclosures.md) and [distribution scope](distribution.md) before submission. Release preparation collects these listing inputs and the reviewed images in `store-review.zip`. The verifier reproduces it from the archived materials and rebuilt browser ZIPs. The manifest summary includes the commit, version, permissions and provider catalog. Review the actual screenshots against the release candidate separately.
+
 | Field | Evidence for this preview |
 | --- | --- |
 | Store packages | Use the browser-specific ZIP identified in the inventory. AMO also needs `repository-source.zip` and the build instructions above. Select desktop platforms when evaluating this build. |
@@ -28,7 +30,7 @@ Compare the SHA-256 of each resulting `apps/extension/.output/clearedinextension
 | Optional host permissions | The user grants access to their selected API origin for TypeSafe Jev, OpenAI or Anthropic. A fixed synthetic request tests that connection. Remote classification can incur charges on the user's account. |
 | Remote code and data | Code ships inside the ZIP. The CSP restricts API connections to the three provider origins and blocks remote scripts, objects and form submissions. Firefox declares optional `authenticationInfo` and `websiteContent` with no required data collection. Processing feed text requires an additional in-extension consent and enable action. The website has separate data practices. |
 | Contact and policy | The project lists support@sush.dev and publishes its [support page](https://clearedin.sush.dev/support/) and [privacy page](https://clearedin.sush.dev/privacy/). Verify these against the authorized release and publisher disclosures. |
-| Artwork | Use the [128 px icon](../../apps/extension/public/icon/128.png) and [1280 × 800 options screenshot](assets/options-1280x800.png). Suggested caption — “Category preferences saved locally in the development preview.” The image shows default rules in a disposable profile. |
+| Artwork | [128 px icon](../../apps/extension/public/icon/128.png) ? [First run](assets/setup-1280x800.png) ? [Local filtering](assets/ads-1280x800.png) ? [Job hunt preview](assets/options-1280x800.png). Each screenshot is a 1280 ? 800 capture from a disposable Chrome profile. |
 
 The publisher selects the public identity, license, final listing, distribution platforms and production extension IDs. Recheck disclosure text and screenshots if functionality changes. [Chrome listing fields](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) · [Chrome privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) · [AMO submission fields](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/)
 
@@ -56,6 +58,10 @@ node experiments/browser-feasibility/browser-runner.mjs firefox --upgrade
 node experiments/browser-feasibility/browser-runner.mjs chrome --settings --store-screenshot
 ```
 
-The upgrade exercise starts with the audited ZIP and saves a non-default rule through the options page. It increments only the manifest version in a disposable copy, checks the running version under the original ID, reopens the saved rule, then resets and reopens defaults. Chrome reloads the same unpacked path. Firefox replaces a temporary add-on. The fixture is deleted afterward. The screenshot command captures the reset category controls in `experiments/browser-feasibility/results/options-1280x800.png`.
+The upgrade exercise starts with the audited ZIP and saves a non-default rule through the options page. It increments only the manifest version in a disposable copy, checks the running version under the original ID, reopens the saved rule, then resets and reopens defaults. Chrome reloads the same unpacked path. Firefox replaces a temporary add-on. The fixture is deleted afterward. The screenshot command captures the setup, active Ads and draft Job hunt screens under `experiments/browser-feasibility/results/`. Inspect the captures before updating `docs/release/assets/`.
+
+On December 12, Windows [Chrome 158](evidence/chrome-recovery.json) and [Firefox 162](evidence/firefox-recovery.json) retained a saved rule, the paused state and a seeded 257-request compact usage ledger across a same-ID local update. Confirmed reset removed that usage. The Chrome on-device model probe returned an inconclusive availability result and made zero inference attempts.
+
+The [Chrome smoke test](evidence/chrome-ads.json) and [Firefox smoke test](evidence/firefox-ads.json) kept all 180 organic items visible on a 200-post synthetic feed. Both exercised correction, Pause, Resume and reset with zero provider permissions or provider requests in Ads-only mode. The Chrome report also includes separate simulated-provider tests. The raw traces remain local. These hashes identify the integrated development packages used for the screenshots. Repeat these checks on the signed candidate.
 
 On December 8, Chrome 158.0.8127.108 and Firefox 161.0.1 on Windows both retained the rule across **0.1.0 → 0.1.1** and passed reset. The records include each baseline ZIP digest. This exercises local storage continuity for the existing schema. Store delivery, persistent signed-install restart and future migrations require evidence on the production identity and actual recovery build. [Chrome run](../../experiments/browser-feasibility/evidence/chrome-upgrade.json) · [Firefox run](../../experiments/browser-feasibility/evidence/firefox-upgrade.json)

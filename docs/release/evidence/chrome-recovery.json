@@ -1,0 +1,76 @@
+{
+  "family": "chrome",
+  "timestamp": "2026-12-12T05:24:18.936Z",
+  "checks": [
+    {
+      "name": "packaged WXT extension loaded",
+      "passed": true
+    },
+    {
+      "name": "default category shows normally",
+      "passed": true
+    },
+    {
+      "name": "credential entry waits for provider selection and host permission",
+      "passed": true
+    },
+    {
+      "name": "keyless filtering persists after reopening options",
+      "passed": true
+    },
+    {
+      "name": "keyless resume needs no selected provider",
+      "passed": true
+    },
+    {
+      "name": "saved rule survives reopening settings",
+      "passed": true
+    },
+    {
+      "name": "installed baseline version",
+      "passed": true
+    },
+    {
+      "name": "same Chrome extension ID",
+      "passed": true
+    },
+    {
+      "name": "higher manifest version running",
+      "passed": true
+    },
+    {
+      "name": "saved rule survives same-ID higher-version update",
+      "passed": true
+    },
+    {
+      "name": "same-ID update reads compact usage and preserves the paused state",
+      "passed": true
+    },
+    {
+      "name": "confirmed reset persists across reopening",
+      "passed": true
+    },
+    {
+      "name": "confirmed reset removes compact usage",
+      "passed": true
+    }
+  ],
+  "pending": [],
+  "upgrade": {
+    "from": "0.1.0",
+    "to": "0.1.1",
+    "sourceZipSha256": "6d39f764e6ecaa5bac8644b3491ed1395478b6ce33bf28ccb757148537995106"
+  },
+  "version": "Chrome/158.0.8127.108",
+  "localModel": {
+    "availability": "inconclusive",
+    "planned": 8,
+    "attempted": 0,
+    "valid": 0,
+    "exact": 0,
+    "falseHides": 0,
+    "missedHides": 0,
+    "latencyMs": [],
+    "result": "skipped"
+  }
+}

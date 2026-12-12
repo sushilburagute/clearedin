@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unpackZip, websiteArchive, zipEntries } from './release-zip.mjs';
+import { storeReview } from './store-review.mjs';
 
 await rm('.release/rebuild.json', { force: true });
 const inventory = JSON.parse(await readFile('.release/inventory.json', 'utf8'));
@@ -63,6 +64,7 @@ try {
   assert.equal(`pnpm@${pnpm}`, packageManager);
   execSync('pnpm install --frozen-lockfile', { cwd, stdio: 'inherit' });
   const browsers = [];
+  const packages = new Map();
   for (const browser of ['chrome', 'firefox']) {
     execSync(`pnpm package:${browser}`, { cwd, stdio: 'inherit' });
     const candidates = [...expected.keys()].filter((name) =>
@@ -84,7 +86,19 @@ try {
       `Rebuilt ZIP differs: ${file}`,
     );
     browsers.push({ file, sha256: hash(rebuilt) });
+    packages.set(browser, rebuilt);
   }
+  const review = await readFile('.release/store-review.zip');
+  assert.equal(
+    hash(review),
+    expected.get('store-review.zip'),
+    'Store review ZIP hash',
+  );
+  assert.equal(
+    hash(storeReview(sourceCommit, archived, packages)),
+    hash(review),
+    'Store materials differ',
+  );
   const website = await readFile('.release/website.zip');
   assert.equal(hash(website), expected.get('website.zip'), 'Website ZIP hash');
   // Older review bundles predate the explicit build environment field.
@@ -126,6 +140,7 @@ try {
         pnpm,
         platform: process.platform,
         browsers,
+        storeReviewSha256: hash(review),
         website: { environment: websiteEnvironment, sha256: hash(website) },
       },
       null,

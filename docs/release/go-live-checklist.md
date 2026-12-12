@@ -6,15 +6,17 @@ The website demo uses a synthetic feed. The desktop extension is a locally insta
 
 | Area | Repository evidence | Remaining work |
 | --- | --- | --- |
-| Demo and performance | The site builds a demo with 12 rules and 14 synthetic posts. Local browser checks cover layout, keyboard reveal and reduced motion. [Verification record](../completion-audit.md) | Verify the hosted release candidate on desktop and mobile. Review field LCP, INP and CLS when available. |
-| Search and sharing | The production build checks canonicals, social metadata and the sitemap. Preview builds carry `noindex`. | Check the deployed sitemap, robots directives, response headers, sharing cards and 404 response. Review indexing after the owner verifies the Search Console property. |
+| Demo and performance | The site builds a demo with 12 rules and 14 synthetic posts. Local browser checks cover layout, keyboard reveal and reduced motion. [Verification record](../completion-audit.md) | Recheck the hosted release candidate on desktop and mobile after a deployment. Review field LCP, INP and CLS when available. |
+| Search and sharing | The production build checks canonicals, social metadata and the sitemap. Preview builds carry `noindex`. | Rerun `node scripts/check-deployment.mjs` after changes and inspect sharing cards. Review indexing after the owner verifies the Search Console property. |
 | Privacy and accessibility | Production analytics requires opt-in. The footer allows withdrawal. Windows checks covered keyboard navigation, cross-tab withdrawal, Chrome forced colors and native 200% zoom in Chrome and Firefox. [Accessibility results](../../tests/accessibility/README.md) | Confirm deployed analytics traffic and disclosures against the approved configuration. Complete screen-reader and remaining browser and OS checks. |
 
 The web and privacy owners confirm the public operator, monitored contact, markets, analytics configuration, and access and retention for analytics and hosting logs. The web owner approves the announcement and any production promotion. [Privacy notice](https://clearedin.sush.dev/privacy/)
 
 ## Desktop extension publication
 
-The development build lets the user grant provider permission, save a session API key, test the connection with a synthetic example, choose rules and explicitly enable filtering. It sends eligible organic post text to the selected provider. The optional Ads rule uses recognized disclosures locally. Pausing restores collapsed posts. The product owner approved this opt-in workflow. Public distribution scope still requires a decision. [Security design](../security-and-privacy.md)
+[Distribution decision and authorization request](distribution.md) ? [Data flow and permission review](data-disclosures.md)
+
+Ads only checks labels locally without a key. For organic Hide rules, the development build lets the user grant provider permission, save a session API key, test the connection with a synthetic example, choose rules and explicitly enable filtering. It sends eligible organic post text to the selected provider. The optional Ads rule uses recognized disclosures locally. Pausing restores collapsed posts. The product owner approved this opt-in workflow. Public distribution scope still requires a decision. [Security design](../security-and-privacy.md)
 
 | Area | Repository evidence | Remaining work |
 | --- | --- | --- |

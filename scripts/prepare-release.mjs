@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { websiteArchive, zipEntries } from './release-zip.mjs';
+import { storeReview } from './store-review.mjs';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -54,6 +55,7 @@ const generated = new Set([
   ...archives,
   'repository-source.zip',
   'website.zip',
+  'store-review.zip',
   'inventory.json',
   'rebuild.json',
   'amo-validation.json',
@@ -69,11 +71,23 @@ for (const name of ['inventory.json', 'rebuild.json', 'amo-validation.json']) {
 }
 await writeFile('.release/repository-source.zip', source);
 const artifacts = [];
+const browserPackages = new Map();
 for (const name of archives) {
   const bytes = await readFile(`apps/extension/.output/${name}`);
+  browserPackages.set(
+    name.endsWith('-chrome.zip') ? 'chrome' : 'firefox',
+    bytes,
+  );
   await writeFile(`.release/${name}`, bytes);
   artifacts.push({ file: name, sha256: sha256(bytes), bytes: bytes.length });
 }
+const review = storeReview(sourceCommit, files, browserPackages);
+await writeFile('.release/store-review.zip', review);
+artifacts.push({
+  file: 'store-review.zip',
+  sha256: sha256(review),
+  bytes: review.length,
+});
 const website = await websiteArchive('apps/website/dist');
 const websiteEnvironment = zipEntries(website).has('sitemap.xml')
   ? 'production'
@@ -105,5 +119,5 @@ await writeFile(
   JSON.stringify(inventory, null, 2) + '\n',
 );
 console.log(
-  `Prepared complete monorepo source, two development browser packages, website ZIP, and SHA-256 inventory in .release/. Source commit: ${sourceCommit}.`,
+  `Prepared complete monorepo source, two development browser packages, store review kit, website ZIP and SHA-256 inventory in .release/. Source commit: ${sourceCommit}.`,
 );
