@@ -82,6 +82,7 @@ export function createBroker(input: {
       if (!(await input.browser.hasProviderPermission(status.provider)))
         throw new Error('permission_denied');
       if (!status.credentialConfigured) throw new Error('credential_required');
+      if (live.rejected(status.provider)) throw new Error('invalid_credential');
       if (status.consentGranted) {
         const settings = await storage.public.readSettings();
         if (
@@ -150,13 +151,13 @@ export function createBroker(input: {
 
   async function mutate(request: Mutation) {
     if (request.type === 'CLEAR_DATA') {
-      live?.reset();
+      live?.reset({ credentialChanged: true });
       const snapshot = await storage.clearAll();
       await broadcast(request.requestId, snapshot, 'data_cleared');
       return snapshot;
     }
     if (request.type === 'DISCONNECT_PROVIDER') {
-      live?.reset();
+      live?.reset({ credentialChanged: true });
       const snapshot = await storage.disconnect(request.provider);
       await broadcast(request.requestId, snapshot, 'provider_changed');
       return snapshot;
@@ -174,7 +175,7 @@ export function createBroker(input: {
           settings.model === request.model
         )
           return { settings, enablementGeneration: generation };
-        live.reset();
+        live.reset({ credentialChanged: true });
         const previous = settings.provider
           ? await storage.disconnect(settings.provider, generation)
           : { settings, enablementGeneration: generation };
@@ -200,7 +201,7 @@ export function createBroker(input: {
         live.configuration(request.provider, settings.model);
         if (!(await input.browser.hasProviderPermission(request.provider)))
           throw new Error('permission_denied');
-        live.reset();
+        live.reset({ credentialChanged: true });
         // A key belongs to a provider account. Its retention conditions can differ.
         // Disable and withdraw the previous consent before replacing its secret.
         snapshot = await storage.settings.write(
@@ -346,10 +347,33 @@ export function createBroker(input: {
           };
       }
     } catch (cause) {
+      const code = errorCode(cause);
+      if (
+        code === 'invalid_credential' &&
+        live &&
+        (request.type === 'CLASSIFY_POST' ||
+          request.type === 'TEST_PROVIDER_CONNECTION')
+      ) {
+        // Serialize with key replacement. An aborted old call cannot pause a
+        // new account. Persist Pause so a worker restart cannot resume retries.
+        await serialize(async () => {
+          const snapshot = await storage.settings.read();
+          if (
+            !snapshot.settings.enabled ||
+            !live.rejected(snapshot.settings.provider)
+          )
+            return;
+          live.reset();
+          const paused = await storage.settings.invalidate(
+            snapshot.enablementGeneration,
+          );
+          await broadcast(request.requestId, paused, 'paused');
+        }).catch(() => undefined);
+      }
       return {
         ...base,
         type: 'ERROR',
-        error: { code: errorCode(cause), retryable: false },
+        error: { code, retryable: false },
       };
     }
   }
@@ -384,7 +408,7 @@ export function createBroker(input: {
       return serialize(async () => {
         const snapshot = await storage.settings.read();
         if (snapshot.settings.provider !== provider) return;
-        live?.reset();
+        live?.reset({ credentialChanged: true });
         const cleared = await storage.disconnect(
           provider,
           snapshot.enablementGeneration,

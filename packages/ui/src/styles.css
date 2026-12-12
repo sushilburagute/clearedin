@@ -184,6 +184,23 @@ body {
   gap: 12px;
   align-items: center;
 }
+.ci-save {
+  padding-block: 12px;
+  background: var(--ci-canvas);
+}
+.ci-unsaved {
+  border-top: 1px solid var(--ci-border);
+}
+@media (min-height: 32rem) {
+  .ci-unsaved {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+  .ci-preferences :is(input, select) {
+    scroll-margin-bottom: 9rem;
+  }
+}
 .ci-notice,
 .ci-demo {
   padding: 16px;

@@ -13,6 +13,7 @@ import {
   createUnavailableClient,
   ERROR_COPY,
   statusCopy,
+  statusHeading,
   UNAVAILABLE_ENVIRONMENT,
 } from '../src/index';
 
@@ -49,6 +50,17 @@ async function setup() {
 }
 
 describe('options controller using frozen transport', () => {
+  it('refreshes the broker status after granting host access', async () => {
+    const h = harness();
+    await h.controller.start();
+    await h.controller.selectProvider('openai', 'SYNTHETIC-UI-ONLY');
+    h.requests.length = 0;
+    await h.controller.requestPermission();
+    expect(h.requests.map((request) => request.type)).toContain(
+      'GET_PUBLIC_STATUS',
+    );
+    expect(h.controller.getSnapshot().permission).toBe(true);
+  });
   it('loads neutral categories, requires permission/test/explicit consent before enablement', async () => {
     const h = harness();
     await h.controller.start();
@@ -70,6 +82,9 @@ describe('options controller using frozen transport', () => {
     await h.controller.consent(true);
     await h.controller.setEnabled(true);
     expect(h.controller.getSnapshot().status?.enabled).toBe(true);
+    const neutral = h.controller.getSnapshot().status!;
+    expect(statusHeading(neutral)).toBe('No posts set to hide');
+    expect(statusCopy(neutral)).toContain('Choose Hide');
     const consent = h.requests.find(
       (request) => request.type === 'SET_CONSENT',
     );
@@ -203,6 +218,7 @@ describe('options controller using frozen transport', () => {
 
   it('renders pending and failed test states without exposing provider payloads', async () => {
     const h = await setup();
+    let attempts = 0;
     let finish: (() => void) | undefined;
     const wait = new Promise<void>((resolve) => {
       finish = resolve;
@@ -212,6 +228,7 @@ describe('options controller using frozen transport', () => {
       async send(request) {
         if (request.type === 'TEST_PROVIDER_CONNECTION') {
           await wait;
+          ++attempts;
           return {
             protocolVersion: 1,
             requestId: request.requestId,
@@ -219,7 +236,10 @@ describe('options controller using frozen transport', () => {
             error: { code: 'invalid_credential', retryable: false },
           } as ReplyFor<typeof request>;
         }
-        return h.client.send(request);
+        const reply = await h.client.send(request);
+        if (reply.type === 'PUBLIC_STATUS')
+          reply.status.dailyRequestsUsed = attempts;
+        return reply;
       },
     };
     const controller = createOptionsController(client, h.session.environment);
@@ -234,6 +254,7 @@ describe('options controller using frozen transport', () => {
     expect(controller.getSnapshot()).toMatchObject({
       busy: false,
       test: 'failed',
+      status: { dailyRequestsUsed: 1 },
       error: ERROR_COPY.invalid_credential,
     });
   });

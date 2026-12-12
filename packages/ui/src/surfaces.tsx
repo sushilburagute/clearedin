@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -140,6 +141,8 @@ export function PopupSurface({
                 state.busy ||
                 (!status.enabled &&
                   (!status.credentialConfigured ||
+                    status.error?.code === 'invalid_credential' ||
+                    !Object.values(status.categoryModes).includes('hide') ||
                     !status.consentGranted ||
                     status.state === 'unavailable'))
               }
@@ -210,11 +213,13 @@ function PreferencesForm({
   settings,
   busy,
   feedback,
+  onDirtyChange,
 }: {
   controller: OptionsController;
   settings: Settings;
   busy: boolean;
   feedback: ReactNode;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [ruleEdits, setRuleEdits] = useState<Partial<CategoryModes>>({});
   const [limitEdit, setLimit] = useState<string | null>(null);
@@ -236,8 +241,16 @@ function PreferencesForm({
     cap !== savedCap || (cap !== '' && currency !== savedCurrency);
   const dirty =
     changedCategories.length > 0 || limit !== savedLimit || changedCap;
+  useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  function discard() {
+    setRuleEdits({});
+    setLimit(null);
+    setCap(null);
+    setCurrency(null);
+  }
   return (
     <form
+      className="ci-preferences"
       onSubmit={async (event) => {
         event.preventDefault();
         if (!dirty) return;
@@ -253,12 +266,7 @@ function PreferencesForm({
               cap === '' ? null : { amount: Number(cap), currency },
           }),
         };
-        if (await controller.setPreferences(preferences)) {
-          setRuleEdits({});
-          setLimit(null);
-          setCap(null);
-          setCurrency(null);
-        }
+        if (await controller.setPreferences(preferences)) discard();
       }}
     >
       <section aria-labelledby="categories-title">
@@ -321,6 +329,7 @@ function PreferencesForm({
           <label>
             Optional estimated daily cost cap
             <input
+              aria-describedby="cost-warning"
               type="number"
               min="0.000001"
               step="any"
@@ -348,21 +357,32 @@ function PreferencesForm({
             />
           </label>
         </div>
-        <p className="ci-muted">
-          Cost unavailable until the provider supplies usable pricing and usage.
-          A cost cap blocks requests when a conservative estimate is
-          unavailable. English is the initial classification language.
+        <p className="ci-muted" id="cost-warning">
+          No provider in this preview has a reliable cost estimate. Setting a
+          cost cap blocks all provider requests, including connection tests.
+          Leave it blank to use the daily request limit instead.
         </p>
+      </section>
+      <div
+        id="save-preferences"
+        tabIndex={-1}
+        className={dirty ? 'ci-save ci-unsaved' : 'ci-save'}
+      >
         <div className="ci-actions">
           <Button type="submit" disabled={busy || !dirty}>
             Save rules and limits
           </Button>
-          <span className="ci-muted">
+          {dirty && (
+            <Button className="ci-secondary" disabled={busy} onClick={discard}>
+              Discard
+            </Button>
+          )}
+          <span className="ci-muted" aria-live="polite">
             {dirty ? 'Unsaved changes' : 'No unsaved changes'}
           </span>
         </div>
         {feedback}
-      </section>
+      </div>
     </form>
   );
 }
@@ -399,6 +419,7 @@ export function OptionsSurface({
   const [providerId, setProviderId] = useState<ProviderId | ''>('');
   const [modelId, setModelId] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const credentialForm = useRef<HTMLFormElement>(null);
   const provider = environment.providers.find((item) => item.id === providerId);
@@ -429,7 +450,7 @@ export function OptionsSurface({
   }, [providerId, modelId]);
   const connectionReady =
     configured && state.permission && state.status?.credentialConfigured;
-  const canConsent = connectionReady && state.test === 'passed';
+  const canConsent = connectionReady && state.test === 'passed' && !unsaved;
   const hasConsent = state.status?.consentGranted === true;
   const feedback = (section: typeof state.feedbackSection) => (
     <OptionsFeedback
@@ -450,7 +471,8 @@ export function OptionsSurface({
       controller={controller}
       settings={state.settings}
       busy={state.busy}
-      feedback={feedback('preferences')}
+      feedback={unsaved && !state.error ? null : feedback('preferences')}
+      onDirtyChange={setUnsaved}
     />
   );
   const reset = state.status && resetCopy(state.status);
@@ -682,6 +704,7 @@ export function OptionsSurface({
         <Button
           disabled={
             state.busy ||
+            unsaved ||
             !configured ||
             !state.permission ||
             !state.status?.credentialConfigured
@@ -692,6 +715,12 @@ export function OptionsSurface({
             ? 'Testing connection…'
             : 'Run synthetic connection test'}
         </Button>
+        {unsaved && (
+          <p>
+            <a href="#save-preferences">Save or discard your edits</a> before
+            testing. Tests use saved limits.
+          </p>
+        )}
         <p>
           {state.test === 'passed'
             ? environment.mode === 'demo'
@@ -708,8 +737,8 @@ export function OptionsSurface({
         {feedback('connection')}
         {state.test === 'passed' && !hasConsent && state.settings && (
           <p>
-            <a href="#categories-title">Choose your category rules</a>, then{' '}
-            <a href="#consent-title">review and record consent</a>.
+            <a href="#categories-title">Choose and save your category rules</a>,
+            then <a href="#consent-title">review and record consent</a>.
           </p>
         )}
       </SetupSection>
@@ -752,6 +781,12 @@ export function OptionsSurface({
             Save your provider to review its data handling and record consent.
           </p>
         ) : null}
+        {unsaved && (
+          <p>
+            <a href="#save-preferences">Save or discard your edits</a> before
+            recording consent or enabling filtering.
+          </p>
+        )}
         <label className="ci-check">
           <input
             type="checkbox"
@@ -793,6 +828,10 @@ export function OptionsSurface({
             <Button
               disabled={
                 state.busy ||
+                unsaved ||
+                !state.settings ||
+                !Object.values(state.settings.categoryModes).includes('hide') ||
+                state.status?.error?.code === 'invalid_credential' ||
                 !connectionReady ||
                 !hasConsent ||
                 state.test === 'failed'
@@ -810,7 +849,8 @@ export function OptionsSurface({
           </>
         )}
         {feedback('consent')}
-        {hasConsent &&
+        {!unsaved &&
+          hasConsent &&
           state.settings &&
           !Object.values(state.settings.categoryModes).includes('hide') && (
             <p>

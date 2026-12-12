@@ -6,8 +6,10 @@ description: Add your own API key in extension settings and understand where it 
 ## Add and test a key
 
 1. Open **Settings** in the browser extension.
-2. Choose TypeSafe Jev, OpenAI, or Anthropic and grant access to that provider's API when prompted.
-3. Enter your own API key and test the connection. The test sends a fixed sample to the chosen provider. It can count toward provider usage or charges.
+2. Choose TypeSafe Jev, OpenAI, or Anthropic, select **Save provider and model**, then **Grant provider host access**.
+3. Enter your own API key, select **Save session credential**, then **Run synthetic connection test**. The test sends a fixed sample to the chosen provider. Even a failed test can count toward your daily request limit or provider bill.
+
+If the provider rejects your key during filtering, ClearedIn pauses and restores hidden posts. Check the key and run the test again. Replacing a key requires fresh consent. Resume filtering when you are ready.
 
 Enter keys only in the browser extension's settings. To revoke a leaked or unwanted key, use the provider's dashboard.
 

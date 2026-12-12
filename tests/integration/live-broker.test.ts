@@ -148,6 +148,61 @@ function setup() {
 }
 
 describe('live home-feed broker', () => {
+  it('pauses across tabs after key rejection and resumes only after recovery', async () => {
+    const h = setup();
+    const enablementGeneration = await h.enable();
+    h.classify.mockRejectedValueOnce(new Error('invalid_credential'));
+    expect(
+      await h.send('CLASSIFY_POST', { post, enablementGeneration }, feed),
+    ).toMatchObject({ error: { code: 'invalid_credential' } });
+    expect(h.fixture.snapshot().broadcasts.at(-2)).toMatchObject({
+      type: 'RESTORE_ALL',
+      reason: 'paused',
+    });
+    expect(h.fixture.snapshot().local['clearedin.settings']).toMatchObject({
+      settings: { enabled: false },
+    });
+    expect(await h.send('SET_ENABLED', { enabled: true })).toMatchObject({
+      error: { code: 'invalid_credential' },
+    });
+    await h.send('CLASSIFY_POST', { post, enablementGeneration }, feed);
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: {
+        enabled: false,
+        dailyRequestsUsed: 2,
+        error: { code: 'invalid_credential' },
+      },
+    });
+    expect(h.classify).toHaveBeenCalledTimes(2);
+    expect(await h.send('TEST_PROVIDER_CONNECTION')).toMatchObject({
+      outcome: 'passed',
+    });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { enabled: false, error: null },
+    });
+    expect(await h.send('SET_ENABLED', { enabled: true })).toMatchObject({
+      type: 'ACK',
+    });
+  });
+  it('ignores a late key rejection after credential replacement', async () => {
+    const h = setup();
+    await h.configure();
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    h.classify.mockImplementationOnce(async () => {
+      started.resolve();
+      await finish.promise;
+      throw new Error('invalid_credential');
+    });
+    const pending = h.send('TEST_PROVIDER_CONNECTION');
+    await started.promise;
+    await h.setKey();
+    finish.resolve();
+    expect(await pending).toMatchObject({ error: { code: 'cancelled' } });
+    expect(await h.send('GET_PUBLIC_STATUS')).toMatchObject({
+      status: { error: null },
+    });
+  });
   it('reports a configured cost cap that blocks unpriced requests and recovers when cleared', async () => {
     const h = setup();
     await h.enable();

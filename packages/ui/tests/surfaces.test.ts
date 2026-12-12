@@ -242,7 +242,7 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     });
     expect(button(saveLabel).disabled).toBe(true);
     expect(
-      button(saveLabel).closest('section')?.querySelector('[role="status"]')
+      button(saveLabel).closest('.ci-save')?.querySelector('[role="status"]')
         ?.textContent,
     ).toBe('Rules and limits saved.');
     Object.defineProperty(select, 'value', {
@@ -417,6 +417,7 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     await setup.requestPermission();
     await setup.testConnection();
     await setup.consent(true);
+    await setup.setPreferences({ categoryModes: { sponsored: 'hide' } });
     await setup.setEnabled(true);
     await setup.setEnabled(false);
     setup.dispose();
@@ -432,7 +433,25 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     const enable = button('Enable filtering');
     expect(reopened.getSnapshot().test).toBe('idle');
     expect(enable.disabled).toBe(false);
+    const select = document.querySelector<HTMLSelectElement>(
+      '.ci-category select',
+    )!;
+    Object.defineProperty(select, 'value', {
+      configurable: true,
+      value: 'hide',
+    });
+    await act(async () =>
+      select.dispatchEvent(new window.Event('change', { bubbles: true })),
+    );
+    expect(enable.disabled).toBe(true);
+    expect(button('Run synthetic connection test').disabled).toBe(true);
+    expect(button('Withdraw consent').disabled).toBe(false);
+    await click('Discard');
+    expect(enable.disabled).toBe(false);
     await click('Enable filtering');
+    expect(document.getElementById('activity-title')?.textContent).toContain(
+      'Filtering ads only',
+    );
     expect(reopened.getSnapshot().status?.enabled).toBe(true);
     expect(
       send.mock.calls.some(

@@ -1,6 +1,7 @@
 import {
   BroadcastMessageSchema,
   CATEGORY_IDS,
+  REMOTE_CATEGORY_IDS,
   DiagnosticExportSchema,
   PreferencesPatchSchema,
   ReplyMessageSchema,
@@ -338,6 +339,7 @@ export function createOptionsController(
           const permission = await request;
           publish({ permission, test: 'idle' });
           if (!permission) throw new Error(ERROR_COPY.permission_denied);
+          await reload();
         },
         'Provider host access granted.',
         'permission',
@@ -404,6 +406,10 @@ export function createOptionsController(
             await reload();
           } catch (error) {
             publish({ test: epoch === operationEpoch ? 'failed' : 'idle' });
+            // A failed call can still consume a reservation. Preserve the
+            // original failure even if the follow-up read is unavailable.
+            if (!disposed && epoch === operationEpoch)
+              await reload().catch(() => undefined);
             throw error;
           }
         },
@@ -652,9 +658,23 @@ export function createPopupController(client: PopupClient) {
 }
 export type PopupController = ReturnType<typeof createPopupController>;
 
+function localMode(status: PublicStatus) {
+  if (
+    !status.enabled ||
+    REMOTE_CATEGORY_IDS.some((id) => status.categoryModes[id] === 'hide')
+  )
+    return null;
+  return status.categoryModes.sponsored === 'hide' ? 'ads' : 'none';
+}
+
 export function statusHeading(status: PublicStatus): string {
+  if (status.error?.code === 'invalid_credential')
+    return 'Provider key rejected';
   if (status.error?.code === 'estimated_cost_limit')
     return 'Estimated cost cap blocking requests';
+  if (!status.error && localMode(status) === 'none')
+    return 'No posts set to hide';
+  if (!status.error && localMode(status) === 'ads') return 'Filtering ads only';
   switch (status.state) {
     case 'needs_setup':
       return 'Setup needed';
@@ -668,14 +688,22 @@ export function statusHeading(status: PublicStatus): string {
 }
 
 export function statusCopy(status: PublicStatus): string {
+  const ads =
+    status.enabled && status.categoryModes.sponsored === 'hide'
+      ? ' Labeled ads are still filtered locally.'
+      : '';
   if (status.error?.code === 'estimated_cost_limit')
-    return 'A reliable cost estimate is unavailable. The estimated daily cost cap blocks new provider requests.';
+    return 'The estimated daily cost cap blocks new provider requests.' + ads;
   if (status.error) return ERROR_COPY[status.error.code];
   if (status.state === 'needs_setup')
     return 'Complete provider setup in settings. Posts stay visible.';
   if (status.state === 'unavailable') return ERROR_COPY.provider_unavailable;
+  if (localMode(status) === 'none')
+    return 'Choose Hide for at least one category in settings and save your rules.';
+  if (localMode(status) === 'ads')
+    return 'Labeled ads are filtered in this browser. No posts go to your provider.';
   if (status.state === 'limited')
-    return 'A usage limit is active. Posts stay visible.';
+    return 'The daily limit blocks new provider requests.' + ads;
   if (status.state === 'working')
     return 'Classifying visible feed text. Pending posts stay visible.';
   return status.enabled
