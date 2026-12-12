@@ -13,3 +13,9 @@
 #nd-docs-layout {
   --fd-layout-width: 1330px;
 }
+
+/* The Fumadocs skip link targets the article. Keep its focus ring in view. */
+#nd-page:focus-visible {
+  outline: 3px solid var(--color-fd-primary);
+  outline-offset: -3px;
+}

@@ -131,6 +131,9 @@ describe('built website synthetic demo', () => {
       select('engagement_bait', 'hide');
       expect(body.hidden).toBe(true);
       const reveal = bait.querySelector<HTMLButtonElement>('button')!;
+      expect(reveal.getAttribute('aria-label')).toEqual(
+        'Show this post — ' + bait.querySelector('h3')!.textContent,
+      );
       const reason = bait.querySelector<HTMLElement>('[data-reason]')!;
       expect(bait.getAttribute('aria-describedby')).toBe(reason.id);
       expect(reveal.getAttribute('aria-describedby')!.split(' ')).toContain(

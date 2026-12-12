@@ -488,7 +488,7 @@ export function createOptionsController(
         () => mutation({ ...envelope(), type: 'ENABLE_LOCAL_ADS' }),
         environment.mode === 'demo'
           ? 'Ads-only mode simulated. No provider was contacted.'
-          : 'Ads-only filtering enabled. Open or reload the LinkedIn home feed.',
+          : 'Ads-only filtering enabled. Use this preview in an authorized test environment.',
         'activity',
       );
     },

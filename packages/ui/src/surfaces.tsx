@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type MouseEventHandler,
 } from 'react';
 import { CATEGORY_DEFINITIONS } from '@clearedin/taxonomy';
 import {
@@ -26,6 +27,41 @@ import {
   type OptionsController,
   type PopupController,
 } from './controller';
+
+// Native disabled buttons lose focus during asynchronous updates. Restore the
+// initiating control, or its successor if it disappeared. A user who tabbed
+// elsewhere while waiting keeps their new position.
+async function keepActionFocus(
+  source: HTMLElement,
+  action: () => unknown,
+  fallback: string,
+) {
+  const doc = source.ownerDocument;
+  const focused = doc.activeElement;
+  const frame = source.closest('main');
+  const initiatedHere = focused && source.contains(focused);
+  await action();
+  if (!initiatedHere || !frame?.isConnected) return;
+  doc.defaultView?.requestAnimationFrame(() => {
+    if (doc.activeElement !== doc.body || !frame.isConnected) return;
+    if (
+      focused instanceof HTMLElement &&
+      focused.isConnected &&
+      !focused.matches(':disabled')
+    ) {
+      focused.focus();
+    } else {
+      frame.querySelector<HTMLElement>(fallback)?.focus();
+    }
+  });
+}
+
+function focusAfter(
+  action: () => unknown,
+  fallback: string,
+): MouseEventHandler<HTMLButtonElement> {
+  return (event) => void keepActionFocus(event.currentTarget, action, fallback);
+}
 
 function Frame({
   children,
@@ -73,6 +109,12 @@ export function PopupSurface({
   }, [controller]);
   const status = state.status;
   const adsOnly = status && isLocalAdsOnly(status);
+  const setup = mode === 'connected' && status?.state === 'needs_setup';
+  const showUsage =
+    status &&
+    (status.dailyRequestsUsed > 0 ||
+      (!adsOnly && !!status.provider) ||
+      mode === 'demo');
   const reset = status && resetCopy(status);
   return (
     <Frame popup demo={mode === 'demo'}>
@@ -90,7 +132,7 @@ export function PopupSurface({
           <Button
             className="ci-secondary"
             disabled={state.busy}
-            onClick={() => void controller.refresh()}
+            onClick={focusAfter(controller.refresh, '#popup-title')}
           >
             Reload status
           </Button>
@@ -98,16 +140,46 @@ export function PopupSurface({
       )}
       {status && (
         <>
-          <h2>{statusHeading(status)}</h2>
+          <h2 id="popup-title" tabIndex={-1}>
+            {statusHeading(status)}
+          </h2>
           <p>{statusCopy(status)}</p>
+          {(status.enabled ||
+            (mode !== 'unavailable' && (status.consentGranted || adsOnly))) && (
+            <Button
+              disabled={
+                state.busy ||
+                (!status.enabled &&
+                  ((!adsOnly &&
+                    (!status.credentialConfigured ||
+                      status.error?.code === 'invalid_credential' ||
+                      !status.consentGranted)) ||
+                    !Object.values(status.categoryModes).includes('hide') ||
+                    status.state === 'unavailable'))
+              }
+              onClick={focusAfter(
+                () => controller.setEnabled(!status.enabled),
+                '#popup-title',
+              )}
+            >
+              {state.busy
+                ? 'Updating…'
+                : status.enabled
+                  ? 'Pause filtering'
+                  : 'Resume filtering'}
+            </Button>
+          )}
           {status.error?.code === 'estimated_cost_limit' && (
             <p>
               To allow requests without a cost cap, open settings, clear the
               estimated daily cost cap under Usage limits, and save.
             </p>
           )}
-          {mode === 'connected' && <SessionInsights status={status} />}
-          {(!adsOnly || status.dailyRequestsUsed > 0) && (
+          {mode === 'connected' &&
+            (!setup || status.sessionHiddenCount > 0) && (
+              <SessionInsights status={status} />
+            )}
+          {showUsage && (
             <dl className="ci-stats">
               <div>
                 <dt>Provider</dt>
@@ -136,54 +208,30 @@ export function PopupSurface({
               </div>
             </dl>
           )}
-          {reset && (!adsOnly || status.dailyRequestsUsed > 0) && (
-            <p className="ci-muted">{reset}</p>
-          )}
+          {reset && showUsage && <p className="ci-muted">{reset}</p>}
           {status.error?.retryAfterMs !== undefined && (
             <p>
               Retry after {Math.ceil(status.error.retryAfterMs / 1000)} seconds.
             </p>
           )}
-          {(status.enabled ||
-            (mode !== 'unavailable' && (status.consentGranted || adsOnly))) && (
-            <Button
-              disabled={
-                state.busy ||
-                (!status.enabled &&
-                  ((!adsOnly &&
-                    (!status.credentialConfigured ||
-                      status.error?.code === 'invalid_credential' ||
-                      !status.consentGranted)) ||
-                    !Object.values(status.categoryModes).includes('hide') ||
-                    status.state === 'unavailable'))
-              }
-              onClick={() => void controller.setEnabled(!status.enabled)}
-            >
-              {state.busy
-                ? 'Updating…'
-                : status.enabled
-                  ? 'Pause filtering'
-                  : 'Resume filtering'}
-            </Button>
-          )}
         </>
       )}
-      {mode === 'connected' && status && (
+      {mode === 'connected' && status?.enabled && (
         <p>
           Reload the LinkedIn home feed if you arrived from another section.
         </p>
       )}
       <Button
-        className={mode === 'unavailable' ? undefined : 'ci-secondary'}
+        className={mode === 'unavailable' || setup ? undefined : 'ci-secondary'}
         onClick={openSettings}
       >
         {status?.error?.code === 'invalid_credential'
           ? 'Update key in settings'
-          : mode === 'connected' && status?.state === 'needs_setup'
+          : setup
             ? 'Set up feed filtering'
             : 'Open settings'}
       </Button>
-      <p role="status" aria-live="polite">
+      <p className="ci-feedback" role="status">
         {state.notice}
       </p>
     </Frame>
@@ -282,7 +330,13 @@ function PreferencesForm({
               cap === '' ? null : { amount: Number(cap), currency },
           }),
         };
-        if (await controller.setPreferences(preferences)) discard();
+        await keepActionFocus(
+          event.currentTarget,
+          async () => {
+            if (await controller.setPreferences(preferences)) discard();
+          },
+          '#save-preferences',
+        );
       }}
     >
       <section aria-labelledby="categories-title">
@@ -444,6 +498,8 @@ function PreferencesForm({
       </section>
       <div
         id="save-preferences"
+        role="group"
+        aria-labelledby="edit-state"
         tabIndex={-1}
         className={dirty ? 'ci-save ci-unsaved' : 'ci-save'}
       >
@@ -452,11 +508,15 @@ function PreferencesForm({
             Save rules and limits
           </Button>
           {dirty && (
-            <Button className="ci-secondary" disabled={busy} onClick={discard}>
+            <Button
+              className="ci-secondary"
+              disabled={busy}
+              onClick={focusAfter(discard, '#save-preferences')}
+            >
               Discard
             </Button>
           )}
-          <span className="ci-muted" aria-live="polite">
+          <span id="edit-state" className="ci-muted" aria-live="polite">
             {dirty ? 'Unsaved changes' : 'No unsaved changes'}
           </span>
         </div>
@@ -538,7 +598,12 @@ export function OptionsSurface({
   const feedback = (section: typeof state.feedbackSection) => (
     <OptionsFeedback
       error={section === state.feedbackSection ? state.error : null}
-      notice={section === state.feedbackSection ? state.notice : undefined}
+      notice={
+        section === state.feedbackSection &&
+        !(section === 'preferences' && unsaved)
+          ? state.notice
+          : undefined
+      }
     />
   );
   const canEnterKey =
@@ -554,7 +619,7 @@ export function OptionsSurface({
       controller={controller}
       settings={state.settings}
       busy={state.busy}
-      feedback={unsaved && !state.error ? null : feedback('preferences')}
+      feedback={feedback('preferences')}
       onDirtyChange={setUnsaved}
     />
   );
@@ -580,14 +645,14 @@ export function OptionsSurface({
         <Button
           className="ci-secondary"
           disabled={state.busy}
-          onClick={() => void controller.refresh()}
+          onClick={focusAfter(controller.refresh, '#activity-title')}
         >
           Reload settings
         </Button>
       )}
       {state.status && (
         <section aria-labelledby="activity-title">
-          <h2 id="activity-title">
+          <h2 id="activity-title" tabIndex={-1}>
             {environment.mode === 'demo' ? 'Simulated status: ' : ''}
             {statusHeading(state.status)}
           </h2>
@@ -620,10 +685,14 @@ export function OptionsSurface({
                   id="enable-local-ads"
                   aria-describedby="local-effects"
                   disabled={state.busy || unsaved}
-                  onClick={() => {
+                  onClick={(event) => {
                     credentialForm.current?.reset();
                     setConsentChecked(false);
-                    void controller.enableLocalAds();
+                    void keepActionFocus(
+                      event.currentTarget,
+                      () => controller.enableLocalAds(),
+                      '#pause-filtering',
+                    );
                   }}
                 >
                   Hide ads without a key
@@ -643,7 +712,10 @@ export function OptionsSurface({
                 disabled={
                   state.busy || unsaved || state.status.state === 'unavailable'
                 }
-                onClick={() => void controller.setEnabled(true)}
+                onClick={focusAfter(
+                  () => controller.setEnabled(true),
+                  '#pause-filtering',
+                )}
               >
                 Resume ad filtering
               </Button>
@@ -665,7 +737,10 @@ export function OptionsSurface({
             <Button
               id="pause-filtering"
               disabled={state.busy}
-              onClick={() => void controller.setEnabled(false)}
+              onClick={focusAfter(
+                () => controller.setEnabled(false),
+                localAds ? '#resume-local-ads' : '#activity-title',
+              )}
             >
               Pause filtering
             </Button>
@@ -686,7 +761,7 @@ export function OptionsSurface({
               <Button
                 className="ci-secondary"
                 disabled={state.busy}
-                onClick={() => void controller.refresh()}
+                onClick={focusAfter(controller.refresh, '#activity-title')}
               >
                 Refresh activity
               </Button>
@@ -721,7 +796,11 @@ export function OptionsSurface({
           onSubmit={(event) => {
             event.preventDefault();
             if (canConfigure && providerId)
-              void controller.selectProvider(providerId, modelId);
+              void keepActionFocus(
+                event.currentTarget,
+                () => controller.selectProvider(providerId, modelId),
+                '#permission-title',
+              );
           }}
         >
           <div className="ci-fields">
@@ -768,8 +847,8 @@ export function OptionsSurface({
             <p>{provider.unavailableReason}</p>
           )}
           <p>
-            Changing provider disables filtering and requires fresh consent for
-            the new recipient.
+            Switching providers pauses remote filtering. Give fresh consent for
+            the new recipient. Ads only can keep running.
           </p>
           <Button
             type="submit"
@@ -779,7 +858,9 @@ export function OptionsSurface({
           </Button>
           {feedback('provider')}
         </form>
-        <h3>Allow provider host access</h3>
+        <h3 id="permission-title" tabIndex={-1}>
+          Allow provider host access
+        </h3>
         <p>
           {state.permission && configured
             ? 'Host access granted.'
@@ -792,14 +873,21 @@ export function OptionsSurface({
             !provider?.available ||
             state.permission
           }
-          onClick={() => void controller.requestPermission()}
+          onClick={focusAfter(
+            controller.requestPermission,
+            environment.mode === 'demo'
+              ? '#connection-title'
+              : '#credential-title',
+          )}
         >
           {configured && state.permission
             ? 'Host access granted'
             : 'Grant provider host access'}
         </Button>
         {feedback('permission')}
-        <h3>Enter a session credential</h3>
+        <h3 id="credential-title" tabIndex={-1}>
+          Enter a session credential
+        </h3>
         <p>
           Your API key stays in extension session storage and authenticates
           requests to your selected provider. Closing the browser clears the
@@ -815,7 +903,12 @@ export function OptionsSurface({
             ) as HTMLInputElement | null;
             const credential = input?.value ?? '';
             event.currentTarget.reset();
-            if (credential) void controller.setCredential(credential);
+            if (credential)
+              void keepActionFocus(
+                event.currentTarget,
+                () => controller.setCredential(credential),
+                '#credential-title',
+              );
           }}
         >
           <label>
@@ -871,7 +964,7 @@ export function OptionsSurface({
             !state.permission ||
             !state.status?.credentialConfigured
           }
-          onClick={() => void controller.testConnection()}
+          onClick={focusAfter(controller.testConnection, '#connection-title')}
         >
           {state.test === 'pending'
             ? 'Testing connection…'
@@ -976,7 +1069,10 @@ export function OptionsSurface({
               hasConsent ||
               (!recipient?.retentionUrl && environment.mode !== 'demo')
             }
-            onClick={() => void controller.consent(true)}
+            onClick={focusAfter(
+              () => controller.consent(true),
+              '#consent-title',
+            )}
           >
             {hasConsent ? 'Consent recorded' : 'Record consent'}
           </Button>
@@ -987,7 +1083,10 @@ export function OptionsSurface({
               !state.settings?.consent ||
               state.settings.consent.status !== 'granted'
             }
-            onClick={() => void controller.consent(false)}
+            onClick={focusAfter(
+              () => controller.consent(false),
+              '#consent-title',
+            )}
           >
             Withdraw consent
           </Button>
@@ -1005,7 +1104,10 @@ export function OptionsSurface({
                 !hasConsent ||
                 state.test === 'failed'
               }
-              onClick={() => void controller.setEnabled(true)}
+              onClick={focusAfter(
+                () => controller.setEnabled(true),
+                '#activity-title',
+              )}
             >
               Enable filtering
             </Button>
@@ -1044,7 +1146,7 @@ export function OptionsSurface({
         <Button
           className="ci-secondary"
           disabled={state.busy || !state.settings?.provider}
-          onClick={() => void controller.disconnect()}
+          onClick={focusAfter(controller.disconnect, '#data-title')}
         >
           Disconnect provider
         </Button>
@@ -1067,9 +1169,13 @@ export function OptionsSurface({
         <Button
           className="ci-danger"
           disabled={state.busy || !confirmClear}
-          onClick={() => {
+          onClick={(event) => {
             setConfirmClear(false);
-            void controller.clearData();
+            void keepActionFocus(
+              event.currentTarget,
+              () => controller.clearData(),
+              '#data-title',
+            );
           }}
         >
           Clear all data
@@ -1084,7 +1190,7 @@ export function OptionsSurface({
         <Button
           className="ci-secondary"
           disabled={state.busy}
-          onClick={() => void controller.previewDiagnostics()}
+          onClick={focusAfter(controller.previewDiagnostics, '#data-title')}
         >
           Preview diagnostics
         </Button>
