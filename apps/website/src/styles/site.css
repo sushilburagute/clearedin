@@ -766,15 +766,39 @@ svg {
 }
 
 @media (forced-colors: active) {
-  .btn {
-    border-color: ButtonText;
+  .btn,
+  .btn-primary:hover {
+    color: LinkText;
+    background: Canvas;
+    border-color: LinkText;
   }
 
-  [aria-pressed='true'] .filter-switch {
-    border-color: Highlight;
+  .filter-switch,
+  .filter-switch::after {
+    forced-color-adjust: none;
+  }
+
+  .filter-switch {
+    border-color: ButtonText;
+    background: ButtonFace;
   }
 
   .filter-switch::after {
     background: ButtonText;
+  }
+
+  [aria-pressed='true'] .filter-switch {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  [aria-pressed='true'] .filter-switch::after {
+    background: HighlightText;
+  }
+
+  .recruit-image {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
   }
 }
