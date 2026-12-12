@@ -199,7 +199,6 @@ export function createLinkedInAdapter(
     releaseListeners = () => {};
     for (const cancel of focusTimers) cancel();
     focusTimers.clear();
-    reveals = new WeakMap();
     liveRegion?.remove();
     liveRegion = null;
     reportHealth(false);
@@ -274,7 +273,14 @@ export function createLinkedInAdapter(
     return true;
   }
   function emit(state: State) {
-    if (!healthy || !state.visible || state.emitted || !state.identity) return;
+    if (
+      !healthy ||
+      !state.visible ||
+      state.emitted ||
+      state.revealed ||
+      !state.identity
+    )
+      return;
     state.emitted = true;
     callbacks?.onPost({
       identity: { ...state.identity },
@@ -327,6 +333,7 @@ export function createLinkedInAdapter(
       old && sourceId === old.sourceId && old.sourceKey === sourceKey(node);
     const revealed =
       (!!samePost && old.revealed) || reveals.get(node) === sourceKey(node);
+    if (!revealed) reveals.delete(node);
     const visible = old?.visible ?? visibleCandidates.has(node);
     if (old) remove(old);
     const state: State = {
@@ -799,6 +806,10 @@ export function createLinkedInAdapter(
         liveRegion.textContent = '';
       }
     },
-    dispose: stop,
+    dispose() {
+      stop();
+      // Pausing stops observation, but Show lasts for the page session.
+      reveals = new WeakMap();
+    },
   };
 }
