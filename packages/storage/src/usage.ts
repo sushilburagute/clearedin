@@ -23,6 +23,15 @@ interface Ledger {
   entries: Entry[];
 }
 
+// The broker is the only writer. Facades sharing its serialized queue must
+// also share the same validated ledger. A new worker always loads from disk.
+const ledgers = new WeakMap<StorageContext, Ledger>();
+
+export async function clearUsage(context: StorageContext) {
+  ledgers.delete(context);
+  await context.local.remove(USAGE_KEY);
+}
+
 // A ledger uses one time zone for every entry. Keep only its formatter so a
 // large ledger does not allocate an Intl formatter per validated reservation.
 let calendar: { zone: string; formatter: Intl.DateTimeFormat } | undefined;
@@ -153,32 +162,45 @@ export function createUsageStore(
   } catch {
     throw new StorageError('invalid_request');
   }
-  async function load(): Promise<Ledger> {
+  async function load() {
     const now = clock.now();
     if (!TimestampSchema.safeParse(now).success)
       throw new StorageError('storage_unavailable');
-    const raw = await context.local.get(USAGE_KEY);
-    const ledger: Ledger =
-      raw === undefined || raw === null
+    let ledger = ledgers.get(context);
+    // Never reuse a mutation after a failed or ambiguous write.
+    ledgers.delete(context);
+    let changed = false;
+    if (!ledger) {
+      const raw = await context.local.get(USAGE_KEY);
+      changed = raw === undefined || raw === null;
+      ledger = changed
         ? { schemaVersion: 1, highWater: now, timeZone, entries: [] }
         : parseLedger(raw);
+    }
+    const before = dayAt(ledger.highWater, ledger.timeZone);
     ledger.highWater = Math.max(now, ledger.highWater);
-    const previous = previousDay(dayAt(ledger.highWater, ledger.timeZone));
+    const day = dayAt(ledger.highWater, ledger.timeZone);
+    const previous = previousDay(day);
+    const size = ledger.entries.length;
     ledger.entries = ledger.entries.filter(
       (entry) => entry.accountingDay >= previous,
     );
-    return ledger;
-  }
-  async function save(ledger: Ledger) {
-    await context.local.set(USAGE_KEY, ledger);
+    // Persist every day transition, including on reads. Within a day only
+    // reservations, refusals and actual cost changes need a durable write.
+    const current = ledger;
+    async function finish(write = false) {
+      if (write || changed || day !== before || size !== current.entries.length)
+        await context.local.set(USAGE_KEY, current);
+      ledgers.set(context, current);
+    }
+    return { ledger, day, finish };
   }
   async function readSnapshot(): Promise<UsageSnapshot> {
-    const ledger = await load();
-    const accountingDay = dayAt(ledger.highWater, ledger.timeZone);
+    const { ledger, day: accountingDay, finish } = await load();
     const entries = ledger.entries.filter(
       (entry) => entry.accountingDay === accountingDay,
     );
-    await save(ledger);
+    await finish();
     return {
       accountingDay,
       timeZone: ledger.timeZone,
@@ -239,8 +261,7 @@ export function createUsageStore(
             } as const;
           throw error;
         }
-        const ledger = await load();
-        const day = dayAt(ledger.highWater, ledger.timeZone);
+        const { ledger, day, finish } = await load();
         const today = ledger.entries.filter(
           (entry) => entry.accountingDay === day,
         );
@@ -249,14 +270,14 @@ export function createUsageStore(
         if (
           ledger.entries.some((entry) => entry.requestId === captured.requestId)
         ) {
-          await save(ledger);
+          await finish(true);
           return {
             accepted: false,
             error: { code: 'invalid_request', retryable: false },
           } as const;
         }
         if (today.length >= captured.dailyRequestLimit) {
-          await save(ledger);
+          await finish(true);
           return {
             accepted: false,
             error: { code: 'daily_limit', retryable: false },
@@ -272,7 +293,7 @@ export function createUsageStore(
             (today.length > 0 && (!used || used.currency !== cap.currency)) ||
             estimate.amount + (used?.amount ?? 0) > cap.amount)
         ) {
-          await save(ledger);
+          await finish(true);
           return {
             accepted: false,
             error: { code: 'estimated_cost_limit', retryable: false },
@@ -288,7 +309,7 @@ export function createUsageStore(
           estimatedCost: estimate,
         };
         ledger.entries.push({ ...reservation, reconciled: false });
-        await save(ledger); // Dispatch is permitted only after this resolves.
+        await finish(true); // Dispatch is permitted only after this resolves.
         return {
           accepted: true,
           reservation: structuredClone(reservation),
@@ -304,7 +325,7 @@ export function createUsageStore(
       const reported = parsed?.data;
       return context.run(async () => {
         await context.checkGeneration(expectedGeneration);
-        const ledger = await load();
+        const { ledger, finish } = await load();
         const entry = ledger.entries.find(
           (candidate) => candidate.requestId === requestId,
         );
@@ -329,15 +350,16 @@ export function createUsageStore(
               currency: reported.currency,
             };
           entry.reconciled = true;
+          return finish(true);
         }
-        await save(ledger);
+        await finish();
       });
     },
     read: () => context.run(readSnapshot),
     clear: (expectedGeneration) =>
       context.run(async () => {
         await context.checkGeneration(expectedGeneration);
-        await context.local.remove(USAGE_KEY);
+        await clearUsage(context);
       }),
   };
   return { store, readSnapshot };
