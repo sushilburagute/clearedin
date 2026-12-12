@@ -330,11 +330,17 @@ async function chrome() {
       if (process.argv.includes('--local-ai')) {
         // Capability-only check in the actual extension origin. Never create
         // a model session, trigger a download or supply any text.
-        results.localAI = await tab.evaluate(`(async () => {
-          if (!globalThis.LanguageModel?.availability) return 'unsupported';
-          try { return await LanguageModel.availability(); }
-          catch { return 'inconclusive'; }
-        })()`);
+        results.localAI = await tab
+          .evaluate(
+            `(async () => {
+            if (!globalThis.LanguageModel?.availability) return 'unsupported';
+            return Promise.race([
+              LanguageModel.availability(),
+              new Promise(resolve => setTimeout(() => resolve('inconclusive'), 3000)),
+            ]);
+          })()`,
+          )
+          .catch(() => 'inconclusive');
         console.log('Chrome Prompt API availability:', results.localAI);
       }
       if (process.argv.includes('--store-screenshot')) {
