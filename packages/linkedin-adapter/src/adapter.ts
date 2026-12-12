@@ -71,6 +71,7 @@ interface State {
   emitted: boolean;
   revealed: boolean;
   rendered: RenderedPost | null;
+  releaseFocus?: () => void;
   pending: VisibilityDecision | null;
 }
 
@@ -152,6 +153,7 @@ export function createLinkedInAdapter(
     state.emitted = false;
   }
   function remove(state: State) {
+    state.releaseFocus?.();
     restore(state);
     withdraw(state);
     states.delete(state.node);
@@ -563,11 +565,22 @@ export function createLinkedInAdapter(
     reveals.set(state.node, state.sourceKey);
     restore(state);
     if (restoreFocus) {
-      const original = state.node.getAttribute('tabindex');
-      state.node.setAttribute('tabindex', '-1');
-      state.node.focus({ preventScroll: true });
-      if (original === null) state.node.removeAttribute('tabindex');
-      else state.node.setAttribute('tabindex', original);
+      const { node } = state;
+      // Removing tabindex synchronously sends focus back to the document in
+      // Chrome. Retire only our own temporary attribute on blur or teardown.
+      if (!node.hasAttribute('tabindex')) {
+        node.setAttribute('tabindex', '-1');
+        const release = () => {
+          node.removeEventListener('blur', release);
+          delete state.releaseFocus;
+          if (node.getAttribute('tabindex') === '-1')
+            node.removeAttribute('tabindex');
+        };
+        state.releaseFocus = release;
+        node.addEventListener('blur', release);
+      }
+      node.focus({ preventScroll: true });
+      if (node.ownerDocument.activeElement !== node) state.releaseFocus?.();
     }
     callbacks?.onReveal({ ...identity });
     if (liveRegion)

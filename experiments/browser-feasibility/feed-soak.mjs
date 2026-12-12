@@ -13,6 +13,7 @@ import { unpackZip } from '../../scripts/release-zip.mjs';
 const FEED_URL = 'https://www.linkedin.com/feed/';
 const JOBS_URL = 'https://www.linkedin.com/jobs/';
 const ARTICLE_COUNT = 200;
+const ORGANIC_COUNT = ARTICLE_COUNT - ARTICLE_COUNT / 10;
 const PLACEHOLDER = '[data-clearedin-owned="placeholder"]';
 const SPONSORED = '.update-components-actor__sub-description';
 const OWNED = '[data-clearedin-owned]';
@@ -23,7 +24,8 @@ const CYCLE_MS = 500;
 export async function startSoakFixture(profile, archivePath) {
   const unpacked = join(profile, 'unpacked');
   const archive = await readFile(archivePath);
-  await unpackZip(archive, unpacked);
+  const files = await unpackZip(archive, unpacked);
+  const manifest = JSON.parse(files.get('manifest.json').toString('utf8'));
   const keyPath = join(profile, 'fixture.key');
   const certPath = join(profile, 'fixture.crt');
   const gitSsl = 'C:/Program Files/Git/usr/bin/openssl.exe';
@@ -134,6 +136,8 @@ export async function startSoakFixture(profile, archivePath) {
   const port = server.address().port;
   return {
     unpacked,
+    port,
+    providerOrigins: manifest.optional_host_permissions,
     sourceZipSha256: createHash('sha256').update(archive).digest('hex'),
     flags: [
       '--no-proxy-server',
@@ -541,11 +545,23 @@ async function checkAds({ page, until, fixture, message, options }) {
   }
 }
 
-async function checkKeyless({ page, until, options, message, fixture }) {
+export async function checkKeyless({ page, until, options, message, fixture }) {
   const feed = await openFeed(page, until);
   try {
     const before = fixture.counters();
     const first = `article:has(${SPONSORED})`;
+    assert.equal(
+      await feed.evaluate(
+        `document.querySelectorAll('article[hidden],${OWNED}').length`,
+      ),
+      0,
+    );
+    // A matching word in the post body is not a disclosure. Exercise both
+    // supported labels without changing the long-running provider fixture.
+    await feed.evaluate(`(() => {
+      document.querySelector('article:not(:has(${SPONSORED})) .update-components-text').textContent = 'Sponsored';
+      document.querySelectorAll('${SPONSORED}')[1].textContent = 'Promoted';
+    })()`);
     await options.evaluate(
       "document.querySelector('#enable-local-ads').click()",
     );
@@ -555,12 +571,25 @@ async function checkKeyless({ page, until, options, message, fixture }) {
     );
     assert.equal(
       await feed.evaluate(
-        `document.querySelectorAll('article[hidden]:not(:has(${SPONSORED}))').length`,
+        `document.querySelectorAll('article:not([hidden]):not(:has(${SPONSORED}))').length`,
       ),
-      0,
+      ORGANIC_COUNT,
     );
-    await feed.evaluate(
-      `document.querySelector('${first}').previousElementSibling.shadowRoot.querySelector('details button').click()`,
+    // Use the expanded, focusable control instead of clicking through a
+    // closed details element. Restore focus to the revealed article.
+    assert.equal(
+      await feed.evaluate(`(() => {
+      const article = document.querySelector('${first}');
+      const shadow = article.previousElementSibling.shadowRoot;
+      shadow.querySelector('summary').click();
+      const button = shadow.querySelector('details button');
+      button.focus();
+      if (shadow.activeElement !== button) return false;
+      button.click();
+      return document.activeElement === article;
+    })()`),
+      true,
+      'correction restores focus to the post',
     );
     await waitVisible(feed, until, first, 'correction reveals the first ad');
     await until(
@@ -575,11 +604,13 @@ async function checkKeyless({ page, until, options, message, fixture }) {
     assert.equal(status.credentialConfigured, false);
     assert.equal(status.dailyRequestsUsed, 0);
     assert(status.sessionHiddenCount > 0);
-    assert.equal(
-      await options.evaluate(
-        "chrome.permissions.contains({origins:['https://api.typesafe.ai/*']})",
-      ),
-      false,
+    assert(fixture.providerOrigins.length > 0);
+    const permissions =
+      await options.evaluate(`Promise.all(${JSON.stringify(fixture.providerOrigins)}.map(origin =>
+      (globalThis.browser ?? globalThis.chrome).permissions.contains({origins:[origin]})))`);
+    assert.deepEqual(
+      permissions,
+      fixture.providerOrigins.map(() => false),
     );
     await options.evaluate(
       "document.querySelector('#pause-filtering').click()",
@@ -606,11 +637,24 @@ async function checkKeyless({ page, until, options, message, fixture }) {
       () => feed.evaluate(`document.querySelectorAll('${first}')[1].hidden`),
       'local resume collapses other ads',
     );
+    await waitVisible(
+      feed,
+      until,
+      first,
+      'the corrected ad remains visible after Resume',
+    );
     assert.equal(
-      await feed.evaluate(`document.querySelector('${first}').hidden`),
-      false,
+      await feed.evaluate(
+        `document.querySelectorAll('article[hidden]:not(:has(${SPONSORED}))').length`,
+      ),
+      0,
     );
     await message({ type: 'CLEAR_DATA' });
+    await until(
+      () =>
+        feed.evaluate(`!document.querySelector('article[hidden],${OWNED}')`),
+      'reset restores all posts',
+    );
     assert.equal(
       (await message({ type: 'GET_PUBLIC_STATUS' })).status.sessionHiddenCount,
       0,
@@ -621,6 +665,9 @@ async function checkKeyless({ page, until, options, message, fixture }) {
       before.unexpectedRequests,
     );
     return {
+      articles: ARTICLE_COUNT,
+      organicVisible: ORGANIC_COUNT,
+      providerPermissions: permissions.filter(Boolean).length,
       providerRequests: 0,
       corrections: 1,
       pauseAndResume: true,

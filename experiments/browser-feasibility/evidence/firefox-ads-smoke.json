@@ -1,0 +1,30 @@
+{
+  "family": "firefox",
+  "timestamp": "2026-12-12T05:17:00.000Z",
+  "checks": [
+    {
+      "name": "packaged WXT ZIP temporary add-on loaded",
+      "passed": true
+    },
+    {
+      "name": "packaged Firefox keyless Ads, correction, pause, resume and reset",
+      "passed": true
+    }
+  ],
+  "pending": [],
+  "sourceZipSha256": "47ff9c63f4cdda21ef1f24f176194a1da2bfbdcdd2b34bc922143b903e6020da",
+  "version": "162.0",
+  "keyless": {
+    "articles": 200,
+    "organicVisible": 180,
+    "providerPermissions": 0,
+    "providerRequests": 0,
+    "corrections": 1,
+    "pauseAndResume": true,
+    "reset": true,
+    "transport": "loopback only",
+    "feedLoads": 1,
+    "unexpectedRequests": 0,
+    "providerAttempts": 0
+  }
+}

@@ -1,3 +1,32 @@
+// Only evaluated in the temporary install. Seed the last pre-upgrade write
+// directly, then require the NEW worker to parse it via the public broker.
+// No test hooks, provider permissions or credentials in the shipping build.
+const history = `(async () => {
+  const api = globalThis.browser ?? globalThis.chrome;
+  const highWater = Date.now();
+  // Keep the fixture away from a midnight rollover wherever the runner lives.
+  const utcHour = new Date(highWater).getUTCHours();
+  const offset = utcHour < 6 || utcHour >= 18 ? 12 : 0;
+  const timeZone = offset ? 'Etc/GMT-12' : 'UTC';
+  const day = new Date(highWater + offset * 3600000).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 257 }, (_, i) => [
+    'recovery-' + i, 'openai', day, highWater, 0,
+    i === 0 ? {amount: 0.25, currency: 'USD'} : null, i === 0
+  ]);
+  await api.storage.local.set({
+    'clearedin.usage': { schemaVersion: 2, timeZone, highWater, entries: JSON.stringify(rows) },
+  });
+  return true;
+})()`;
+
+const recoveryStatus = `(async () => {
+  const api = globalThis.browser ?? globalThis.chrome;
+  const {status} = await api.runtime.sendMessage({
+    protocolVersion: 1, requestId: 'recovery-status', type: 'GET_PUBLIC_STATUS',
+  });
+  return {used: status.dailyRequestsUsed, enabled: status.enabled, provider: status.provider, consent: status.consentGranted};
+})()`;
+
 // Use the shipped options page's controls with an isolated, temporary install.
 export async function checkSettings(openOptions, until, check, upgrade) {
   async function open() {
@@ -88,11 +117,20 @@ export async function checkSettings(openOptions, until, check, upgrade) {
     (await evaluate(selection)) === 'hide',
   );
   if (upgrade) {
+    await evaluate(history);
     await upgrade();
     evaluate = await open();
     check(
       'saved rule survives same-ID higher-version update',
       (await evaluate(selection)) === 'hide',
+    );
+    const status = await evaluate(recoveryStatus);
+    check(
+      'same-ID update reads compact usage and preserves the paused state',
+      status.used === 257 &&
+        status.enabled === false &&
+        status.consent === false &&
+        status.provider === null,
     );
   }
   const dataSection =
@@ -120,4 +158,11 @@ export async function checkSettings(openOptions, until, check, upgrade) {
     'confirmed reset persists across reopening',
     (await evaluate(selection)) === 'show',
   );
+  if (upgrade) {
+    const status = await evaluate(recoveryStatus);
+    check(
+      'confirmed reset removes compact usage',
+      status.used === 0 && status.enabled === false,
+    );
+  }
 }
