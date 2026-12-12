@@ -38,6 +38,20 @@ describe('shared light and dark palette', () => {
       );
     });
   }
+  it('uses a painted system canvas in forced colors', () => {
+    const css = readFileSync(
+      new URL('../src/styles.css', import.meta.url),
+      'utf8',
+    );
+    const forced = css
+      .split('@media (forced-colors: active)')[1]
+      ?.split('\n}')[0];
+    expect(forced).toContain('--ci-canvas: Canvas;');
+    expect(forced).toContain('--ci-text: CanvasText;');
+    expect(forced).toMatch(
+      /\.ci-app\s*\{\s*background: Canvas;\s*color: CanvasText;/,
+    );
+  });
   it('ships the same colors in CSS and supports reduced motion, focus, and narrow layouts', () => {
     const css = readFileSync(
       new URL('../src/styles.css', import.meta.url),

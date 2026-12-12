@@ -5,6 +5,21 @@ import { mountDemo } from '../../apps/website/src/demo';
 import { mountStudio } from '../../apps/website/src/studio';
 
 describe('built website synthetic demo', () => {
+  it('keeps the filter thumb distinct from its track in both forced-color states', async () => {
+    const css = await readFile('apps/website/src/styles/site.css', 'utf8');
+    const forced = css.split('@media (forced-colors: active)')[1];
+    expect(forced).toMatch(
+      /\.filter-switch::after\s*\{\s*forced-color-adjust: none;/,
+    );
+    expect(forced).toMatch(
+      /\.filter-switch::after\s*\{\s*background: ButtonText;/,
+    );
+    expect(forced).toMatch(
+      /\[aria-pressed='true'\] \.filter-switch::after\s*\{\s*background: HighlightText;/,
+    );
+    expect(forced).toContain('background: Highlight;');
+    expect(forced).toContain('background: ButtonFace;');
+  });
   it('toggles each sample filter independently and reveals a single post', async () => {
     const html = await readFile('apps/website/dist/index.html', 'utf8');
     const { document } = parseHTML(html);
