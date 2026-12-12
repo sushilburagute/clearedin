@@ -18,6 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startFixtureServer } from './serve.mjs';
 import { checkSettings } from './settings-check.mjs';
 import { prepareUpgrade } from './upgrade-fixture.mjs';
+import { runFirefoxAds, startFirefoxFeedProxy } from './firefox-feed.mjs';
 import {
   startSoakFixture,
   runSoakBaseline,
@@ -32,6 +33,16 @@ const soakMinutes = Number(process.env.CLEAREDIN_SOAK_MINUTES ?? 30);
 if (soak && family !== 'chrome')
   throw new Error('The feed soak uses Chrome CDP');
 const settingsCheck = upgradeCheck || process.argv.includes('--settings');
+const localSmoke = process.argv.includes('--local-ai-smoke');
+if (localSmoke && (family !== 'chrome' || !settingsCheck || soak))
+  throw new Error('Use chrome --upgrade or --settings for --local-ai-smoke');
+const firefoxAds = family === 'firefox' && process.argv.includes('--ads-smoke');
+const feedCheck = soak || firefoxAds;
+const packagedCheck = settingsCheck || feedCheck;
+if (firefoxAds && settingsCheck)
+  throw new Error('Run Firefox --ads-smoke in its own fresh profile');
+if (family === 'chrome' && process.argv.includes('--ads-smoke') && !soak)
+  throw new Error('Chrome --ads-smoke requires --soak');
 if (!['chrome', 'firefox'].includes(family))
   throw new Error('Specify chrome or firefox');
 const binary =
@@ -42,7 +53,7 @@ const binary =
 const profile = await mkdtemp(resolve(tmpdir(), `clearedin-probe-${family}-`));
 const outputDirectory = resolve(
   directory,
-  settingsCheck || soak ? '../../apps/extension/.output' : '.output',
+  packagedCheck ? '../../apps/extension/.output' : '.output',
 );
 const output = resolve(outputDirectory, `${family}-mv3`);
 const results = {
@@ -55,9 +66,12 @@ const results = {
 const resultsDirectory = resolve(directory, 'results');
 const reportStem = soak
   ? `chrome-soak${soakMinutes >= 30 && soakMinutes <= 60 ? '' : '-short'}-${results.timestamp.replace(/[:.]/g, '-')}-${process.pid}`
-  : `${family}${upgradeCheck ? '-upgrade' : settingsCheck ? '-settings' : ''}`;
+  : firefoxAds
+    ? 'firefox-ads-smoke'
+    : `${family}${upgradeCheck ? '-upgrade' : settingsCheck ? '-settings' : ''}`;
 let upgrade;
 let soakFixture;
+let firefoxProxy;
 function check(name, passed, detail) {
   results.checks.push({
     name,
@@ -170,6 +184,13 @@ async function chrome() {
       '--no-default-browser-check',
       '--enable-unsafe-extension-debugging',
       '--remote-debugging-port=0',
+      ...(localSmoke
+        ? [
+            '--disable-background-networking',
+            '--disable-component-update',
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+          ]
+        : []),
       `--user-data-dir=${profile}`,
       ...(soakFixture?.flags ?? []),
       'about:blank',
@@ -327,7 +348,13 @@ async function chrome() {
             check('higher manifest version running', true);
           }),
       );
-      if (process.argv.includes('--local-ai')) {
+      if (localSmoke) {
+        const { checkLocalAI } = await import('./local-ai.mjs');
+        results.localModel = await checkLocalAI(tab).catch(() => ({
+          result: 'inconclusive',
+        }));
+        console.log('Offline Prompt API smoke:', results.localModel);
+      } else if (process.argv.includes('--local-ai')) {
         // Capability-only check in the actual extension origin. Never create
         // a model session, trigger a download or supply any text.
         results.localAI = await tab
@@ -350,20 +377,45 @@ async function chrome() {
           deviceScaleFactor: 1,
           mobile: false,
         });
+        await mkdir(resultsDirectory, { recursive: true });
+        async function capture(name, position) {
+          await tab.evaluate(position);
+          await tab.evaluate(
+            'document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))',
+          );
+          const { data } = await tab.send('Page.captureScreenshot', {
+            format: 'png',
+          });
+          await writeFile(
+            resolve(resultsDirectory, name + '-1280x800.png'),
+            Buffer.from(data, 'base64'),
+          );
+        }
+        await capture('setup', 'window.scrollTo(0,0)');
         await tab.evaluate(
+          "document.getElementById('enable-local-ads').click()",
+        );
+        await until(
+          () =>
+            tab.evaluate(
+              "Boolean(document.querySelector('#pause-filtering:enabled'))",
+            ),
+          'Ads only active',
+        );
+        await capture('ads', 'window.scrollTo(0,0)');
+        await tab.evaluate(
+          "document.querySelector('.ci-presets button').click()",
+        );
+        await until(
+          () =>
+            tab.evaluate(
+              "Boolean(document.querySelector('.ci-presets button[aria-pressed=true]'))",
+            ),
+          'preset preview',
+        );
+        await capture(
+          'options',
           "document.getElementById('categories-title').closest('section').scrollIntoView()",
-        );
-        await tab.evaluate(
-          'document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))',
-        );
-        const { data } = await tab.send('Page.captureScreenshot', {
-          format: 'png',
-        });
-        const folder = resolve(directory, 'results');
-        await mkdir(folder, { recursive: true });
-        await writeFile(
-          resolve(folder, 'options-1280x800.png'),
-          Buffer.from(data, 'base64'),
         );
       }
       return;
@@ -523,7 +575,7 @@ async function marionette(port) {
       const [, id, error, result] = message;
       const request = pending.get(id);
       pending.delete(id);
-      if (error) request?.reject(new Error(error.message));
+      if (error) request?.reject(new Error(error.message || error.error));
       else request?.resolve(result);
     }
   });
@@ -563,16 +615,20 @@ async function firefox() {
       'user_pref("marionette.port", 0);',
       'user_pref("browser.shell.checkDefaultBrowser", false);',
       'user_pref("browser.aboutwelcome.enabled", false);',
+      ...(firefoxProxy?.preferences ?? []),
     ].join('\n'),
   );
   let child, client;
-  const send = (command, params) => client.send(command, params);
-  const evaluate = async (script) => {
+  const send = (command, params) =>
+    client.send(command, params).catch((error) => {
+      throw new Error(`${command}: ${error.message}`, { cause: error });
+    });
+  const evaluate = async (script, sandbox = 'default') => {
     const result = await send('WebDriver:ExecuteScript', {
       script,
       args: [],
       newSandbox: false,
-      sandbox: 'default',
+      sandbox,
     });
     return result.value;
   };
@@ -592,9 +648,16 @@ async function firefox() {
       );
       return port && marionette(port);
     }, 'Firefox Marionette in disposable profile');
-    const session = await send('WebDriver:NewSession', {
-      capabilities: { alwaysMatch: {} },
-    });
+    // The disposable feed profile can reach only its one local TLS fixture.
+    // Marionette takes the capabilities directly, unlike WebDriver HTTP.
+    const session = await send(
+      'WebDriver:NewSession',
+      firefoxProxy ? { acceptInsecureCerts: true } : {},
+    );
+    if (firefoxProxy && !session.capabilities.acceptInsecureCerts)
+      throw new Error(
+        'Temporary Firefox profile did not accept the fixture certificate',
+      );
     results.version = session.capabilities.browserVersion;
   }
   async function stop() {
@@ -622,11 +685,16 @@ async function firefox() {
   };
   try {
     await start();
+    if (firefoxProxy) {
+      await send('Marionette:SetContext', { value: 'chrome' });
+      await firefoxProxy.verify(evaluate);
+      await send('Marionette:SetContext', { value: 'content' });
+    }
     const extensionPackage = JSON.parse(
       await readFile(
         resolve(
           directory,
-          settingsCheck ? '../../apps/extension/package.json' : 'package.json',
+          packagedCheck ? '../../apps/extension/package.json' : 'package.json',
         ),
         'utf8',
       ),
@@ -639,19 +707,40 @@ async function firefox() {
     check('packaged WXT ZIP temporary add-on loaded', Boolean(installed));
     await send('Marionette:SetContext', { value: 'chrome' });
     const manifest = JSON.parse(
-      await readFile(resolve(output, 'manifest.json'), 'utf8'),
+      await readFile(
+        resolve(firefoxAds ? soakFixture.unpacked : output, 'manifest.json'),
+        'utf8',
+      ),
     );
     const extensionId = manifest.browser_specific_settings.gecko.id;
     const baseUrl = await evaluate(
       `return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs').ExtensionParent.GlobalManager.getExtension(${JSON.stringify(extensionId)}).baseURI.spec;`,
     );
     await send('Marionette:SetContext', { value: 'content' });
+    if (firefoxAds) {
+      results.keyless = await runFirefoxAds({
+        send,
+        navigate,
+        evaluate,
+        until,
+        baseUrl,
+        fixture: soakFixture,
+        proxy: firefoxProxy,
+      });
+      check(
+        'packaged Firefox keyless Ads, correction, pause, resume and reset',
+        true,
+      );
+      return;
+    }
     if (settingsCheck) {
       await checkSettings(
         async () => {
           await navigate('about:blank');
           await navigate(`${baseUrl}options.html`);
-          return (expression) => evaluate(`return ${expression};`);
+          // The temporary extension's own options context exposes its storage
+          // API. Keep other pages in the normal Marionette sandbox.
+          return (expression) => evaluate(`return ${expression};`, null);
         },
         until,
         check,
@@ -816,23 +905,33 @@ try {
     results.upgrade = upgrade.evidence;
     delete results.profile;
   }
-  if (soak) {
-    if (!Number.isFinite(soakMinutes) || soakMinutes <= 0 || soakMinutes > 60)
+  if (feedCheck) {
+    if (
+      soak &&
+      (!Number.isFinite(soakMinutes) || soakMinutes <= 0 || soakMinutes > 60)
+    )
       throw new Error('Soak duration must be in (0, 60] minutes');
     await mkdir(resultsDirectory, { recursive: true });
     const archives = (await readdir(outputDirectory)).filter((name) =>
-      name.endsWith('-chrome.zip'),
+      name.endsWith(`-${family}.zip`),
     );
     if (archives.length !== 1)
-      throw new Error('Build one Chrome ZIP before the feed soak');
+      throw new Error(`Build one ${family} ZIP before the feed check`);
     delete results.profile;
     soakFixture = await startSoakFixture(
       profile,
       resolve(outputDirectory, archives[0]),
     );
-  } else if (!settingsCheck) server = await startFixtureServer();
+    if (firefoxAds) {
+      firefoxProxy = await startFirefoxFeedProxy(
+        soakFixture.port,
+        soakFixture.providerOrigins,
+      );
+      results.sourceZipSha256 = soakFixture.sourceZipSha256;
+    }
+  } else if (!packagedCheck) server = await startFixtureServer();
   await (family === 'chrome' ? chrome() : firefox());
-  if (!settingsCheck && !soak)
+  if (!packagedCheck)
     results.pending.push(
       'Optional host request prompt: grant, denial, and revocation require interactive checking. Only initial absence was automated.',
     );
@@ -843,12 +942,14 @@ try {
   process.exitCode = 1;
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
+  if (firefoxProxy) await firefoxProxy.close();
   if (soakFixture) await soakFixture.close();
   await mkdir(resultsDirectory, { recursive: true });
   const reportPath = resolve(resultsDirectory, `${reportStem}.json`);
   await writeFile(reportPath, JSON.stringify(results, null, 2) + '\n');
   if (soak) console.log(`Soak report: ${reportPath}`);
-  if (upgradeCheck || soak)
+  if (firefoxAds) console.log(`Firefox Ads report: ${reportPath}`);
+  if (packagedCheck)
     await rm(profile, { recursive: true, force: true, maxRetries: 3 });
   if (results.checks.some((item) => !item.passed)) process.exitCode = 1;
   else if (!process.exitCode && results.pending.length) process.exitCode = 2;

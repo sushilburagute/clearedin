@@ -633,6 +633,30 @@ describe('lifecycle, identity and reversible rendering', () => {
     h.post.click();
     expect(listener).toHaveBeenCalledTimes(1);
   });
+  it.each(['blur', 'stop', 'host change'])(
+    'keeps the revealed article focusable until %s',
+    async (action) => {
+      const h = harness();
+      const id = await h.start();
+      h.adapter.apply(id, hide);
+      const placeholder = h.root.querySelector(
+        '[data-clearedin-owned="placeholder"]',
+      )!;
+      h.setFocus(placeholder);
+      vi.spyOn(h.post, 'focus').mockImplementation(() => h.setFocus(h.post));
+      placeholder
+        .shadowRoot!.querySelector<HTMLButtonElement>('details button')!
+        .click();
+      expect(h.post.getAttribute('tabindex')).toBe('-1');
+      if (action === 'host change') h.post.setAttribute('tabindex', '0');
+      if (action !== 'stop') h.post.dispatchEvent(new h.window.Event('blur'));
+      else h.stop();
+      expect(h.post.getAttribute('tabindex')).toBe(
+        action === 'host change' ? '0' : null,
+      );
+      if (action !== 'stop') h.stop();
+    },
+  );
   it('does not re-hide revealed content after late results, scans or text expansion', async () => {
     const h = harness();
     const first = await h.start();
