@@ -55,6 +55,36 @@ function input(overrides: Partial<PolicyInput> = {}): PolicyInput {
 const evaluate = createVisibilityEvaluator({ allowExperimental: true });
 
 describe('visibility policy precedence', () => {
+  it('requires a confirmed local disclosure and no remote evidence to act without provider consent', () => {
+    const local = input({
+      consentGranted: false,
+      localSponsored: true,
+      categoryModes: { ...createDefaultCategoryModes(), sponsored: 'hide' },
+      classification: null,
+      thresholds: null,
+      extraction: 'partial',
+    });
+    expect(evaluateVisibility(local)).toEqual({
+      action: 'collapse',
+      reason: 'category_hidden',
+      matchedCategories: ['sponsored'],
+    });
+    expect(evaluateVisibility({ ...local, localSponsored: false }).action).toBe(
+      'show',
+    );
+    expect(evaluateVisibility({ ...local, revealed: true }).reason).toBe(
+      'revealed',
+    );
+    expect(
+      evaluateVisibility({ ...local, classification: evidence() }).reason,
+    ).toBe('consent_required');
+    expect(
+      evaluateVisibility({
+        ...local,
+        categoryModes: { ...local.categoryModes, referral: 'hide' },
+      }).reason,
+    ).toBe('consent_required');
+  });
   it.each([
     ['enabled', 'disabled'],
     ['consentGranted', 'consent_required'],

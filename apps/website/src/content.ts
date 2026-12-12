@@ -32,7 +32,7 @@ export const pages = [
       {
         title: 'What you can try today',
         paragraphs: [
-          'Explore all 12 categories on 14 sample posts in the full demo. To use rules on your desktop LinkedIn home feed, build the development extension and connect your provider.',
+          'Explore all 12 categories on 14 sample posts in the full demo. The development extension can hide labeled ads locally. Other Hide rules require a provider and consent.',
         ],
       },
     ],
@@ -65,19 +65,26 @@ export const pages = [
       {
         title: 'What the development build does',
         paragraphs: [
-          'The development extension supports opt-in filtering on the desktop LinkedIn home feed. Open its settings to connect a provider and choose rules. Chrome Web Store and Firefox Add-ons listings are pending.',
+          'The development extension supports opt-in filtering on the desktop LinkedIn home feed. Choose Ads only without a key or connect a provider for other Hide rules. Live use is pending platform approval. Chrome Web Store and Firefox Add-ons listings are pending.',
         ],
       },
     ],
   },
   {
     slug: 'setup',
-    title: 'Connect your provider',
+    title: 'Choose how to filter',
     description:
-      'The website demo works without an account or API key. Learn how to connect your provider in the development extension.',
+      'Hide labeled ads in your browser without a key. For other Hide rules, connect your own provider in the development extension.',
     sections: [
       {
-        title: 'Choose a provider',
+        title: 'Ads only',
+        paragraphs: [
+          'Choose Hide ads without a key in extension settings. It replaces your category rules and withdraws provider consent. Your limits and any session key stay in place. Disconnect provider removes the key.',
+          'Only visible Sponsored or Promoted labels count. A promoted job follows the Ads rule even if you always show job postings.',
+        ],
+      },
+      {
+        title: 'Choose a provider for other rules',
         paragraphs: [
           'The extension offers TypeSafe Jev, OpenAI and Anthropic. Choose the provider for your own API key. Each uses a specific model, and access depends on your provider account. The development build uses experimental classification thresholds.',
         ],
@@ -121,7 +128,7 @@ export const pages = [
       {
         title: 'The current extension',
         paragraphs: [
-          'Your rules, consent and request counts stay in extension-local storage. Your provider API key stays in privileged browser-session storage and is sent to that provider for authentication. Clear all data resets local state. Your provider manages its own records.',
+          'Your rules, consent and request counts stay in extension-local storage. The extension keeps hide and correction totals by category for this browser session. These totals contain no post text, links or identifiers. Your provider API key stays in privileged browser-session storage and is sent to that provider for authentication. Clear all data resets local state. Your provider manages its own records.',
         ],
       },
       {
@@ -146,7 +153,7 @@ export const pages = [
       {
         title: 'Does it filter my LinkedIn feed today?',
         paragraphs: [
-          'The website uses fictional posts. To filter your own desktop LinkedIn home feed, build the development extension, connect your provider, review the disclosure and enable filtering.',
+          'The website uses fictional posts. The development extension offers Ads only with no key. Other Hide rules require a provider and your consent.',
         ],
       },
       {
@@ -164,7 +171,7 @@ export const pages = [
       {
         title: 'Does revealing a post train the model?',
         paragraphs: [
-          'No. Reveal changes only the local visibility of that post for the current page session. It does not send feedback or train a provider.',
+          'No. Show changes only the local visibility of that post for the current page session. Choose Incorrect match to show the post and count a correction locally. Neither action trains a model.',
         ],
       },
       {
@@ -176,7 +183,7 @@ export const pages = [
       {
         title: 'What if the extension stops working?',
         paragraphs: [
-          'Pause filtering in the extension. Reload the home feed if you arrived from another LinkedIn page. If your browser restarted, re-enter the session key in settings. Contact support with your browser and extension version if the issue continues.',
+          'Pause filtering in the extension. Reload the home feed if you arrived from another LinkedIn page. If your browser restarted, re-enter the session key for provider rules. Ads only works without a key. Contact support with your browser and extension version if the issue continues.',
         ],
       },
     ],

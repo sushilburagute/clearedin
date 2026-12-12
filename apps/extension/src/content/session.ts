@@ -9,7 +9,11 @@
   PublicStatus,
   ThresholdProfile,
 } from '@clearedin/contracts';
-import { CATEGORY_IDS, REMOTE_CATEGORY_IDS } from '@clearedin/contracts';
+import {
+  CATEGORY_IDS,
+  REMOTE_CATEGORY_IDS,
+  isLocalAdsOnly,
+} from '@clearedin/contracts';
 
 interface SessionPost {
   post: ExtractedPost;
@@ -136,6 +140,19 @@ export function createContentSession(input: {
   }
 
   const callbacks: ExtractionCallbacks = {
+    onActivity(event, category) {
+      if (!status?.enabled || disposed || !input.supportedRoute()) return;
+      void input.client
+        .send({
+          type: 'RECORD_ACTIVITY',
+          protocolVersion: 1,
+          requestId: input.requestId(),
+          category,
+          event,
+          enablementGeneration: status.enablementGeneration,
+        })
+        .catch(() => undefined);
+    },
     onPost(post) {
       const key = identityKey(post.identity);
       if (posts.has(key)) return;
@@ -166,7 +183,14 @@ export function createContentSession(input: {
 
   function observe() {
     if (root && !stopObserving && input.supportedRoute())
-      stopObserving = input.adapter.observe(root, callbacks, controller.signal);
+      stopObserving = input.adapter.observe(
+        root,
+        callbacks,
+        controller.signal,
+        {
+          disclosuresOnly: !remoteFiltering,
+        },
+      );
   }
 
   function update(next: PublicStatus) {
@@ -180,24 +204,31 @@ export function createContentSession(input: {
     )
       thresholds = input.thresholds(next);
     status = next;
+    const wasRemote = remoteFiltering;
     remoteFiltering = REMOTE_CATEGORY_IDS.some(
       (id) => next.categoryModes[id] === 'hide' && thresholds?.categories[id],
     );
     if (
       !next.enabled ||
-      !next.consentGranted ||
-      !next.credentialConfigured ||
+      (!isLocalAdsOnly(next) &&
+        (!next.consentGranted || !next.credentialConfigured)) ||
       !input.supportedRoute() ||
       (!remoteFiltering && next.categoryModes.sponsored !== 'hide')
     ) {
       stopFeed();
       return;
     }
+    // Provider changes invalidate remote work but do not change disclosure
+    // detection. Keep existing ad collapses and their activity counts intact.
+    const continuingLocal =
+      previous?.enabled && isLocalAdsOnly(previous) && isLocalAdsOnly(next);
     if (
-      !previous ||
-      previous.enablementGeneration !== next.enablementGeneration ||
-      previous.provider !== next.provider ||
-      previous.model !== next.model
+      !continuingLocal &&
+      (!previous ||
+        wasRemote !== remoteFiltering ||
+        previous.enablementGeneration !== next.enablementGeneration ||
+        previous.provider !== next.provider ||
+        previous.model !== next.model)
     )
       stopFeed();
 

@@ -17,6 +17,7 @@ import {
   SettingsReplySchema,
   SettingsSchema,
   createDefaultSettings,
+  isLocalAdsOnly,
 } from '../src';
 import type { ClassificationResult } from '../src';
 
@@ -222,7 +223,18 @@ describe('settings and consent invariants', () => {
     ).toBe(false);
   });
 
-  it('cannot enable before consent or use another provider consent', () => {
+  it('permits keyless activation only when every Hide decision is local', () => {
+    const settings = createDefaultSettings();
+    settings.enabled = true;
+    settings.categoryModes.sponsored = 'hide';
+    settings.categoryModes.technical_content = 'always_show';
+    expect(isLocalAdsOnly(settings)).toBe(true);
+    expect(SettingsSchema.safeParse(settings).success).toBe(true);
+    settings.categoryModes.technical_content = 'hide';
+    expect(isLocalAdsOnly(settings)).toBe(false);
+    expect(SettingsSchema.safeParse(settings).success).toBe(false);
+  });
+  it('cannot enable remote filtering before consent or use another provider consent', () => {
     const defaults = createDefaultSettings();
     expect(
       SettingsSchema.safeParse({ ...defaults, enabled: true }).success,
@@ -279,6 +291,23 @@ describe('settings and consent invariants', () => {
 });
 
 describe('message privilege and redaction boundaries', () => {
+  it('restricts resume expectations to booleans from the popup and settings', () => {
+    const resume = { ...envelope, type: 'SET_ENABLED', enabled: true };
+    for (const schema of [PopupRequestSchema, OptionsRequestSchema]) {
+      expect(schema.safeParse(resume).success).toBe(true);
+      for (const expectedLocalAds of [true, false])
+        expect(schema.safeParse({ ...resume, expectedLocalAds }).success).toBe(
+          true,
+        );
+      expect(
+        schema.safeParse({ ...resume, expectedLocalAds: 'false' }).success,
+      ).toBe(false);
+    }
+    expect(
+      ContentRequestSchema.safeParse({ ...resume, expectedLocalAds: false })
+        .success,
+    ).toBe(false);
+  });
   it('permits popup pause without credential/consent/data-management privileges', () => {
     expect(
       PopupRequestSchema.safeParse({
@@ -298,6 +327,7 @@ describe('message privilege and redaction boundaries', () => {
     expect(ContentRequestSchema.safeParse(credential).success).toBe(false);
     for (const type of [
       'GET_SETTINGS',
+      'ENABLE_LOCAL_ADS',
       'CLEAR_DATA',
       'EXPORT_DIAGNOSTICS',
       'TEST_PROVIDER_CONNECTION',

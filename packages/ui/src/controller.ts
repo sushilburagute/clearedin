@@ -1,7 +1,7 @@
 import {
   BroadcastMessageSchema,
   CATEGORY_IDS,
-  REMOTE_CATEGORY_IDS,
+  isLocalAdsOnly,
   DiagnosticExportSchema,
   PreferencesPatchSchema,
   ReplyMessageSchema,
@@ -253,7 +253,7 @@ export function createOptionsController(
           let invalidateTest: boolean;
           if (message.type === 'STATUS_CHANGED') {
             ++statusRevision;
-            const status = message.status;
+            const status = preserveSessionCounts(previous, message.status);
             invalidateTest =
               !!previous &&
               (previous.provider !== status.provider ||
@@ -475,11 +475,30 @@ export function createOptionsController(
         'consent',
       );
     },
+    enableLocalAds() {
+      if (
+        disposed ||
+        state.busy ||
+        environment.mode === 'unavailable' ||
+        !state.settings
+      )
+        return;
+      publish({ test: 'idle' });
+      return run(
+        () => mutation({ ...envelope(), type: 'ENABLE_LOCAL_ADS' }),
+        environment.mode === 'demo'
+          ? 'Ads-only mode simulated. No provider was contacted.'
+          : 'Ads-only filtering enabled. Open or reload the LinkedIn home feed.',
+        'activity',
+      );
+    },
     setEnabled(enabled: boolean) {
+      const localAds = state.status && isLocalAdsOnly(state.status);
       // An existing consent already passed setup. Opening settings resets the
       // displayed test result without invalidating consent or the session key.
       if (
         enabled &&
+        !localAds &&
         (!state.status?.credentialConfigured ||
           !state.status.consentGranted ||
           state.settings?.consent?.status !== 'granted' ||
@@ -488,11 +507,17 @@ export function createOptionsController(
       )
         return;
       return run(
-        () => mutation({ ...envelope(), type: 'SET_ENABLED', enabled }),
+        () =>
+          mutation({
+            ...envelope(),
+            type: 'SET_ENABLED',
+            enabled,
+            ...(enabled && { expectedLocalAds: !!localAds }),
+          }),
         enabled
           ? 'Filtering enabled.'
           : 'Filtering paused. Hidden posts are restored.',
-        enabled ? 'consent' : 'activity',
+        enabled && !localAds ? 'consent' : 'activity',
       );
     },
     disconnect() {
@@ -581,7 +606,13 @@ export function createPopupController(client: PopupClient) {
         error ? ERROR_COPY[error.code] : ERROR_COPY.internal_error,
       );
     }
-    if (version === statusVersion) publish({ status: parsed.data.status });
+    if (
+      version === statusVersion &&
+      (!state.status ||
+        parsed.data.status.enablementGeneration >=
+          state.status.enablementGeneration)
+    )
+      publish({ status: parsed.data.status });
   }
   async function run(action: () => Promise<void>) {
     if (state.busy || disposed) return;
@@ -613,7 +644,17 @@ export function createPopupController(client: PopupClient) {
           )
             return;
           ++statusVersion;
-          publish({ status: event.data.status });
+          const previous = state.status;
+          publish({
+            status: preserveSessionCounts(previous, event.data.status),
+          });
+          if (
+            previous &&
+            previous.enablementGeneration !==
+              event.data.status.enablementGeneration &&
+            !state.busy
+          )
+            void getStatus().catch(() => undefined);
         }
       });
       await run(getStatus);
@@ -627,6 +668,9 @@ export function createPopupController(client: PopupClient) {
           ...envelope(),
           type: 'SET_ENABLED',
           enabled,
+          ...(enabled && {
+            expectedLocalAds: !!state.status && isLocalAdsOnly(state.status),
+          }),
         };
         const raw = await client.send(request);
         const reply = ReplyMessageSchema.safeParse(raw);
@@ -658,13 +702,23 @@ export function createPopupController(client: PopupClient) {
 }
 export type PopupController = ReturnType<typeof createPopupController>;
 
-function localMode(status: PublicStatus) {
+// Broadcasts also reach content scripts and omit private session counters.
+// Keep the last snapshot on transient provider updates, never across resets.
+function preserveSessionCounts(
+  previous: PublicStatus | null,
+  next: PublicStatus,
+): PublicStatus {
   if (
-    !status.enabled ||
-    REMOTE_CATEGORY_IDS.some((id) => status.categoryModes[id] === 'hide')
+    next.sessionActivity ||
+    !previous?.sessionActivity ||
+    previous.enablementGeneration !== next.enablementGeneration
   )
-    return null;
-  return status.categoryModes.sponsored === 'hide' ? 'ads' : 'none';
+    return next;
+  return {
+    ...next,
+    sessionActivity: previous.sessionActivity,
+    sessionHiddenCount: previous.sessionHiddenCount,
+  };
 }
 
 export function statusHeading(status: PublicStatus): string {
@@ -672,16 +726,20 @@ export function statusHeading(status: PublicStatus): string {
     return 'Provider key rejected';
   if (status.error?.code === 'estimated_cost_limit')
     return 'Estimated cost cap blocking requests';
-  if (!status.error && localMode(status) === 'none')
+  if (status.state === 'unavailable') return 'Filtering unavailable';
+  if (
+    !status.error &&
+    status.enabled &&
+    !Object.values(status.categoryModes).includes('hide')
+  )
     return 'No posts set to hide';
-  if (!status.error && localMode(status) === 'ads') return 'Filtering ads only';
+  if (!status.error && isLocalAdsOnly(status))
+    return status.enabled ? 'Filtering ads only' : 'Ad filtering is paused';
   switch (status.state) {
     case 'needs_setup':
       return 'Setup needed';
     case 'limited':
       return 'Usage limit reached';
-    case 'unavailable':
-      return 'Filtering unavailable';
     default:
       return status.enabled ? 'Filtering is active' : 'Filtering is paused';
   }
@@ -695,13 +753,17 @@ export function statusCopy(status: PublicStatus): string {
   if (status.error?.code === 'estimated_cost_limit')
     return 'The estimated daily cost cap blocks new provider requests.' + ads;
   if (status.error) return ERROR_COPY[status.error.code];
-  if (status.state === 'needs_setup')
-    return 'Complete provider setup in settings. Posts stay visible.';
   if (status.state === 'unavailable') return ERROR_COPY.provider_unavailable;
-  if (localMode(status) === 'none')
+  if (isLocalAdsOnly(status))
+    return status.enabled
+      ? 'Posts labeled Sponsored or Promoted are filtered in this browser. No feed text goes to a provider.'
+      : status.consentGranted
+        ? 'Resuming ad filtering withdraws provider consent. Labeled ads are filtered locally.'
+        : 'You can resume filtering labeled ads without a provider or API key.';
+  if (status.state === 'needs_setup')
+    return 'Filtering is off. Choose Ads only or connect a provider for other rules.';
+  if (status.enabled && !Object.values(status.categoryModes).includes('hide'))
     return 'Choose Hide for at least one category in settings and save your rules.';
-  if (localMode(status) === 'ads')
-    return 'Labeled ads are filtered in this browser. No posts go to your provider.';
   if (status.state === 'limited')
     return 'The daily limit blocks new provider requests.' + ads;
   if (status.state === 'working')

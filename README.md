@@ -1,6 +1,6 @@
 # ClearedIn
 
-ClearedIn is a development preview for a user-controlled LinkedIn home-feed filter. In desktop Chrome or Firefox, open the extension settings, select a provider, grant access, enter your own session key, and test the connection with a sample. Choose which categories to hide or protect, review the data disclosure and enable filtering. Set **Ads** to **Hide** to collapse posts labeled Sponsored or Promoted. Ad text stays in the browser. The [website demo](https://clearedin.sush.dev/demo/) uses 14 synthetic posts and works without a key. Store listings and classifier quality acceptance are pending.
+ClearedIn is a development preview for a user-controlled LinkedIn home-feed filter. In desktop Chrome or Firefox, choose **Hide ads without a key** to collapse labeled ads locally. Other Hide rules use your own provider after setup and consent. The extension is for development and offline testing while [platform permission](docs/release/README.md) is unresolved. The [website demo](https://clearedin.sush.dev/demo/) uses 14 synthetic posts and works without a key. Store listings and classifier quality acceptance are pending.
 
 ## Run locally
 

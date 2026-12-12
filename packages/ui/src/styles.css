@@ -88,6 +88,36 @@ body {
   min-height: 44px;
   font-weight: 600;
 }
+.ci-local-ads,
+.ci-presets {
+  padding: 18px;
+  margin-block: 16px;
+  border: 1px solid var(--ci-border);
+  border-radius: 12px;
+  background: var(--ci-surface);
+}
+.ci-app :is(.ci-local-ads, .ci-presets) h3 {
+  margin-top: 0;
+}
+.ci-app .ci-rule-preview {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ci-border);
+  font-size: 0.9375rem;
+}
+.ci-rule-preview p:last-child {
+  margin-bottom: 0;
+}
+.ci-presets .ci-secondary[aria-pressed='true'] {
+  background: var(--ci-accent);
+  color: var(--ci-on-accent);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+@media (forced-colors: active) {
+  .ci-presets .ci-secondary[aria-pressed='true'] {
+    border: 3px double Highlight;
+  }
+}
 .ci-options :is(h2, h3)[id] {
   scroll-margin-top: 16px;
 }
@@ -197,7 +227,7 @@ body {
     bottom: 0;
     z-index: 1;
   }
-  .ci-preferences :is(input, select) {
+  .ci-preferences :is(input, select, .ci-presets button) {
     scroll-margin-bottom: 9rem;
   }
 }

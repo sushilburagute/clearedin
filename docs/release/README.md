@@ -2,6 +2,15 @@
 
 ClearedIn is a development preview. The [release ledger](gates.json) records the status, accountable role, reason, and evidence for each launch decision. Public distribution requires a written platform decision, accepted provider and credential handling, quality and accessibility evidence, and named privacy, release, and incident owners. Verify policies on the submission date. [LinkedIn](https://www.linkedin.com/help/linkedin/answer/a1341387) · [Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) · [Mozilla Add-ons](https://extensionworkshop.com/documentation/publish/add-on-policies/)
 
+## Qualification order
+
+1. Run Chrome first. Use the [packaged synthetic feed](../../tests/performance/README.md#packaged-chrome-soak) with `--ads-smoke --route-smoke`. Start without a key. Verify that only labeled ads collapse, correction restores the post, Pause restores all posts and the synthetic provider receives zero Ads-only requests. Then run the separate simulated provider tests.
+2. Check Chrome and then Firefox settings, Pause, Resume, reset and same-ID upgrade in disposable profiles. Repeat with signed builds before release. Include a restart, native permission revocation, keyboard and screen reader checks and recovery under the same ID.
+3. Keep live testing and distribution on hold. LinkedIn restricts extensions that change its site's appearance, including local changes. Document permission for the exact scope before using a real session. If unavailable, keep the demo and synthetic fixtures as the test surface. A user-provided key does not resolve this issue.
+4. For any approved provider trial, record the model, recipient, spending authorization and request limit first. Use a restricted test key and independently reviewed examples. Verify billing against provider records. Monetary caps currently block calls when pricing is unknown.
+
+Chrome's [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) is an exploratory option for on-device classification. Run `node experiments/browser-feasibility/browser-runner.mjs chrome --upgrade --local-ai` to query availability in extension settings. This probe never creates a model, starts a download or supplies text. The December 12 Windows Chrome probe returned `downloadable`. No model was downloaded. Classifier quality and support across browsers remain unverified. Keep Ads only independent of AI.
+
 ## Prepare a review bundle
 
 Start from a clean Git checkout. Use Node 24.22.3 and pnpm 12.4.1. Run the [development checks](../../README.md#commands), including the integration build and site checks. Prepare and verify the bundle from the repository root.

@@ -37,7 +37,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'ClearedIn Development',
     description:
-      'Choose which LinkedIn home-feed posts to hide using your own provider key. Filtering starts only after setup and consent.',
+      'Hide labeled ads locally on the LinkedIn home feed. Other categories require your own provider key and consent.',
     action: { default_icon: { 16: 'icon/16.png', 32: 'icon/32.png' } },
     permissions: ['storage'],
     optional_host_permissions: providerOrigins.map((origin) => origin + '/*'),

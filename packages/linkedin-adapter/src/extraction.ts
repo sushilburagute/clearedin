@@ -237,11 +237,15 @@ const localAdContent: ExtractedContent = Object.freeze({
 /** Eligible ads carry only a local disclosure. Ambiguous ads stay visible and private. */
 export function extractLivePostContent(
   post: Element,
+  disclosuresOnly = false,
 ): ExtractedContent | 'skip' | null {
   if (post.closest(EDITOR)) return 'skip';
-  if (!validPostTree(post)) return null;
+  // Local labels are independent. An oversized card cannot establish its
+  // own disclosure, but says nothing about the labels on other cards.
+  if (!validPostTree(post)) return disclosuresOnly ? 'skip' : null;
   const labels = Array.from(post.querySelectorAll(SELECTORS.sponsored));
   if (hasSponsoredDisclosure(post, labels)) return localAdContent;
+  if (disclosuresOnly) return 'skip';
   if (
     post.matches('[data-ad-id], [data-ad-tracking-id]') ||
     labels.some((label) =>

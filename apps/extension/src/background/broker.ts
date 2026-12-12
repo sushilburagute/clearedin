@@ -1,5 +1,7 @@
 import {
   applyPreferencesPatch,
+  createDefaultCategoryModes,
+  isLocalAdsOnly,
   ProviderCredentialSchema,
   ReplyMessageSchema,
   RequestIdSchema,
@@ -14,6 +16,7 @@ import {
   type SettingsSnapshot,
 } from '@clearedin/contracts';
 import { createStorage } from '@clearedin/storage';
+import { createActivity } from './activity';
 import { authorizeRequest } from '../messaging/authorization';
 import {
   createLiveInference,
@@ -34,6 +37,7 @@ type Mutation = Exclude<
       | 'EXPORT_DIAGNOSTICS'
       | 'TEST_PROVIDER_CONNECTION'
       | 'CLASSIFY_POST'
+      | 'RECORD_ACTIVITY'
       | 'CANCEL_SUBSCRIPTION';
   }
 >;
@@ -51,10 +55,19 @@ export function createBroker(input: {
   live?: LiveProviders;
 }) {
   const storage = createStorage(input);
+  const activity = createActivity(input.browser);
   const live =
     input.live &&
     createLiveInference(input.live, storage, input.browser, input.clock);
   let tail: Promise<unknown> = Promise.resolve();
+  // Session statistics must never hold up Pause or permission revocation.
+  // Reset joins both queues so an older write cannot recreate cleared counts.
+  let activityTail: Promise<unknown> = Promise.resolve();
+  function serializeActivity<T>(task: () => Promise<T>) {
+    const result = activityTail.then(task);
+    activityTail = result.catch(() => undefined);
+    return result;
+  }
 
   function serialize<T>(task: () => Promise<T>) {
     const result = tail.then(task);
@@ -63,6 +76,8 @@ export function createBroker(input: {
   }
   async function publicStatus(): Promise<PublicStatus> {
     const status = await storage.public.readStatus();
+    if (!status.error && !status.consentGranted && isLocalAdsOnly(status))
+      return status;
     if (!live)
       return {
         ...status,
@@ -128,7 +143,9 @@ export function createBroker(input: {
     preferencesChanged = false,
   ) {
     const base = { protocolVersion: 1 as const, requestId };
-    if (restore)
+    const localStillActive =
+      snapshot.settings.enabled && isLocalAdsOnly(snapshot.settings);
+    if (restore && !(restore === 'provider_changed' && localStillActive))
       await input.browser
         .broadcast({
           ...base,
@@ -152,7 +169,7 @@ export function createBroker(input: {
   async function mutate(request: Mutation) {
     if (request.type === 'CLEAR_DATA') {
       live?.reset({ credentialChanged: true });
-      const snapshot = await storage.clearAll();
+      const snapshot = await serializeActivity(() => storage.clearAll());
       await broadcast(request.requestId, snapshot, 'data_cleared');
       return snapshot;
     }
@@ -167,6 +184,24 @@ export function createBroker(input: {
     let snapshot: SettingsSnapshot;
     let restore: RestoreReason | undefined;
     switch (request.type) {
+      case 'ENABLE_LOCAL_ADS': {
+        live?.reset();
+        snapshot = await storage.settings.write(
+          {
+            ...settings,
+            enabled: true,
+            consent: null,
+            categoryModes: {
+              ...createDefaultCategoryModes(),
+              sponsored: 'hide',
+            },
+          },
+          generation,
+        );
+        if (settings.consent?.status === 'granted')
+          restore = 'consent_withdrawn';
+        break;
+      }
       case 'SET_PROVIDER': {
         if (!live) throw new Error('unsupported_provider');
         live.configuration(request.provider, request.model);
@@ -182,7 +217,6 @@ export function createBroker(input: {
         snapshot = await storage.settings.write(
           {
             ...previous.settings,
-            enabled: false,
             consent: null,
             provider: request.provider,
             model: request.model,
@@ -203,9 +237,13 @@ export function createBroker(input: {
           throw new Error('permission_denied');
         live.reset({ credentialChanged: true });
         // A key belongs to a provider account. Its retention conditions can differ.
-        // Disable and withdraw the previous consent before replacing its secret.
+        // Stop remote filtering and withdraw consent before replacing its secret.
         snapshot = await storage.settings.write(
-          { ...settings, enabled: false, consent: null },
+          {
+            ...settings,
+            enabled: settings.enabled && isLocalAdsOnly(settings),
+            consent: null,
+          },
           generation,
         );
         try {
@@ -219,20 +257,20 @@ export function createBroker(input: {
         }
         return snapshot;
       }
-      case 'SET_PREFERENCES':
-        snapshot = await storage.settings.write(
-          {
-            ...applyPreferencesPatch(settings, request.preferences),
-            enabled: !!live && settings.enabled,
-          },
-          generation,
-        );
+      case 'SET_PREFERENCES': {
+        const next = applyPreferencesPatch(settings, request.preferences);
+        if (!live && !isLocalAdsOnly(next)) next.enabled = false;
+        snapshot = await storage.settings.write(next, generation);
         if (snapshot.enablementGeneration !== generation)
-          live?.reset({ preserveCache: true });
-        if (!live) restore = 'paused';
+          live?.reset({ preserveCache: !isLocalAdsOnly(next) });
+        if (settings.enabled && !next.enabled) restore = 'paused';
+        else if (settings.consent?.status === 'granted' && !next.consent)
+          restore = 'consent_withdrawn';
         break;
+      }
       case 'SET_CONSENT': {
         if (request.consent.status === 'granted') {
+          if (isLocalAdsOnly(settings)) throw new Error('cancelled');
           if (!live) throw new Error('unsupported_provider');
           const config = live.configuration(settings.provider, settings.model);
           if (!live.validConsent(config, request.consent))
@@ -250,7 +288,22 @@ export function createBroker(input: {
         break;
       }
       case 'SET_ENABLED':
-        if (request.enabled) {
+        // A stale popup or setup page cannot opt into a different mode.
+        // Older clients without a mode may only resume local filtering.
+        if (
+          request.enabled &&
+          (request.expectedLocalAds ?? true) !== isLocalAdsOnly(settings)
+        )
+          throw new Error('cancelled');
+        if (request.enabled && isLocalAdsOnly(settings)) {
+          live?.reset();
+          snapshot = await storage.settings.write(
+            { ...settings, enabled: true, consent: null },
+            generation,
+          );
+          if (settings.consent?.status === 'granted')
+            restore = 'consent_withdrawn';
+        } else if (request.enabled) {
           if (!live) throw new Error('unsupported_provider');
           await live.requireEnabledSetup(settings);
           snapshot = await storage.settings.write(
@@ -268,7 +321,7 @@ export function createBroker(input: {
       request.requestId,
       snapshot,
       restore,
-      request.type === 'SET_PREFERENCES',
+      request.type === 'SET_PREFERENCES' || request.type === 'ENABLE_LOCAL_ADS',
     );
     return snapshot;
   }
@@ -280,12 +333,26 @@ export function createBroker(input: {
       JSON.stringify([sender.tabId, sender.frameId, id]);
     try {
       switch (request.type) {
-        case 'GET_PUBLIC_STATUS':
+        case 'GET_PUBLIC_STATUS': {
+          const status = await publicStatus();
           return {
             ...base,
             type: 'PUBLIC_STATUS',
-            status: await publicStatus(),
+            status,
           };
+        }
+        case 'RECORD_ACTIVITY': {
+          const { settings, enablementGeneration } =
+            await storage.settings.read();
+          if (
+            !settings.enabled ||
+            request.enablementGeneration !== enablementGeneration ||
+            settings.categoryModes[request.category] !== 'hide'
+          )
+            throw new Error('cancelled');
+          await activity.record(request.category, request.event);
+          return { ...base, type: 'ACK', enablementGeneration };
+        }
         case 'GET_SETTINGS':
           return {
             ...base,
@@ -360,6 +427,7 @@ export function createBroker(input: {
           const snapshot = await storage.settings.read();
           if (
             !snapshot.settings.enabled ||
+            isLocalAdsOnly(snapshot.settings) ||
             !live.rejected(snapshot.settings.provider)
           )
             return;
@@ -397,12 +465,23 @@ export function createBroker(input: {
       // Mutations are ordered across tabs, but a slow network request never blocks pause, revoke, or reset.
       const kind = authorized.request.type;
       const result =
-        kind === 'CLASSIFY_POST' ||
-        kind === 'TEST_PROVIDER_CONNECTION' ||
-        kind === 'CANCEL_SUBSCRIPTION'
-          ? tail.then(() => handle(authorized))
-          : serialize(() => handle(authorized));
-      return ReplyMessageSchema.parse(await result);
+        kind === 'RECORD_ACTIVITY'
+          ? tail.then(() => serializeActivity(() => handle(authorized)))
+          : kind === 'CLASSIFY_POST' ||
+              kind === 'TEST_PROVIDER_CONNECTION' ||
+              kind === 'CANCEL_SUBSCRIPTION'
+            ? tail.then(() => handle(authorized))
+            : serialize(() => handle(authorized));
+      const reply = await result;
+      // Read optional metrics after releasing the mutation queue. A slow
+      // session store must not hold up Pause in another tab.
+      if (reply.type === 'PUBLIC_STATUS' && authorized.surface !== 'content') {
+        return ReplyMessageSchema.parse({
+          ...reply,
+          status: await activity.attach(reply.status),
+        });
+      }
+      return ReplyMessageSchema.parse(reply);
     },
     permissionRemoved(provider: ProviderId) {
       return serialize(async () => {

@@ -43,6 +43,163 @@ function setup() {
 }
 
 describe('production settings broker (injected browser ports)', () => {
+  it('does not hold Pause behind an optional activity read', async () => {
+    const { broker, fixture } = setup();
+    await broker.handle(request('ENABLE_LOCAL_ADS'), options);
+    const area = fixture.ports.trustedSessionStorage!;
+    const read = area.get.bind(area);
+    let release!: () => void;
+    const pending = new Promise<void>((done) => {
+      release = done;
+    });
+    let started!: () => void;
+    const blocked = new Promise<void>((done) => {
+      started = done;
+    });
+    vi.spyOn(area, 'get').mockImplementation(async (key) => {
+      if (key === 'clearedin.sessionActivity') {
+        started();
+        await pending;
+      }
+      return read(key);
+    });
+    const status = broker.handle(request('GET_PUBLIC_STATUS'), options);
+    await blocked;
+    expect(
+      (await broker.handle(request('SET_ENABLED', { enabled: false }), options))
+        .type,
+    ).toBe('ACK');
+    release();
+    await status;
+  });
+  it('pauses while an activity write is blocked and clears pending counts on reset', async () => {
+    const { broker, fixture } = setup();
+    await broker.handle(request('ENABLE_LOCAL_ADS'), options);
+    const area = fixture.ports.trustedSessionStorage!;
+    const write = area.set.bind(area);
+    function deferred() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    }
+    const blocked = deferred();
+    const release = deferred();
+    vi.spyOn(area, 'set').mockImplementationOnce(async (key, value) => {
+      blocked.resolve();
+      await release.promise;
+      await write(key, value);
+    });
+    const recorded = broker.handle(
+      request('RECORD_ACTIVITY', {
+        enablementGeneration: 1,
+        category: 'sponsored',
+        event: 'collapse',
+      }),
+      content,
+    );
+    await blocked.promise;
+    expect(
+      (await broker.handle(request('SET_ENABLED', { enabled: false }), options))
+        .type,
+    ).toBe('ACK');
+    const reset = broker.handle(request('CLEAR_DATA'), options);
+    release.resolve();
+    await Promise.all([recorded, reset]);
+    expect(fixture.snapshot().session).toEqual({});
+  });
+  it('serializes session counters, rejects stale or extra fields and keeps totals off feed tabs', async () => {
+    const { broker, make, fixture } = setup();
+    await broker.handle(request('ENABLE_LOCAL_ADS'), options);
+    const event = (override = {}) =>
+      request('RECORD_ACTIVITY', {
+        enablementGeneration: 1,
+        category: 'sponsored',
+        event: 'collapse',
+        ...override,
+      });
+    for (const invalid of [
+      { enablementGeneration: 0 },
+      { category: 'engagement_bait' },
+      { text: 'private' },
+      { event: 'unknown' },
+    ]) {
+      expect((await broker.handle(event(invalid), content)).type).toBe('ERROR');
+    }
+    expect((await broker.handle(event(), options)).type).toBe('ERROR');
+    await Promise.all(
+      [event(), event(), event({ event: 'mistake' })].map((message, index) =>
+        broker.handle({ ...message, requestId: 'activity-' + index }, content),
+      ),
+    );
+    const next = make();
+    const counts = { sponsored: { collapses: 2, mistakes: 1 } };
+    expect(fixture.snapshot().session).toEqual({
+      'clearedin.sessionActivity': counts,
+    });
+    expect(
+      await next.handle(request('GET_PUBLIC_STATUS'), options),
+    ).toMatchObject({
+      status: { sessionHiddenCount: 2, sessionActivity: counts },
+    });
+    expect(
+      await next.handle(request('GET_PUBLIC_STATUS'), content),
+    ).not.toHaveProperty('status.sessionActivity');
+    await next.handle(request('CLEAR_DATA'), options);
+    expect((await next.handle(event(), content)).type).toBe('ERROR');
+    expect(fixture.snapshot().session).toEqual({});
+  });
+  it('explicitly enables local ads without a provider and resumes from the popup after a worker restart', async () => {
+    const { broker, make, fixture } = setup();
+    const popup = { ...options, url: extension.popupUrl, tabId: null };
+    const permission = vi.spyOn(fixture.ports, 'hasProviderPermission');
+    expect(
+      await broker.handle(request('ENABLE_LOCAL_ADS'), popup),
+    ).toMatchObject({ type: 'ERROR' });
+    expect(
+      await broker.handle(
+        request('ENABLE_LOCAL_ADS', { enabled: true }),
+        options,
+      ),
+    ).toMatchObject({ type: 'ERROR' });
+    expect(
+      await broker.handle(request('ENABLE_LOCAL_ADS'), options),
+    ).toMatchObject({ type: 'ACK', enablementGeneration: 1 });
+    const status = {
+      enabled: true,
+      state: 'ready',
+      provider: null,
+      credentialConfigured: false,
+      consentGranted: false,
+      dailyRequestsUsed: 0,
+      error: null,
+      categoryModes: { sponsored: 'hide' },
+    };
+    expect(
+      await broker.handle(request('GET_PUBLIC_STATUS'), content),
+    ).toMatchObject({ status });
+    const next = make();
+    expect(
+      await next.handle(request('GET_PUBLIC_STATUS'), popup),
+    ).toMatchObject({ status });
+    await next.handle(request('SET_ENABLED', { enabled: false }), popup);
+    expect(fixture.snapshot().broadcasts.at(-2)).toMatchObject({
+      type: 'RESTORE_ALL',
+      reason: 'paused',
+    });
+    expect(
+      await next.handle(request('GET_PUBLIC_STATUS'), popup),
+    ).toMatchObject({ status: { enabled: false, state: 'disabled' } });
+    expect(
+      await next.handle(request('SET_ENABLED', { enabled: true }), popup),
+    ).toMatchObject({ type: 'ACK', enablementGeneration: 3 });
+    expect(
+      await next.handle(request('GET_PUBLIC_STATUS'), popup),
+    ).toMatchObject({ status });
+    expect(permission).not.toHaveBeenCalled();
+    expect(fixture.snapshot().session).toEqual({});
+  });
   it('persists preferences across background recreation and resets them', async () => {
     const { broker, make } = setup();
     const { categoryModes, dailyRequestLimit, estimatedCostCap, languages } =
@@ -133,6 +290,7 @@ describe('production settings broker (injected browser ports)', () => {
 
   it.each([
     'SET_CREDENTIAL',
+    'ENABLE_LOCAL_ADS',
     'GET_SETTINGS',
     'CLEAR_DATA',
     'EXPORT_DIAGNOSTICS',
@@ -172,7 +330,7 @@ describe('production settings broker (injected browser ports)', () => {
         provider: 'openai',
         credential: 'synthetic-secret',
       }),
-      request('SET_ENABLED', { enabled: true }),
+      request('SET_ENABLED', { enabled: true, expectedLocalAds: false }),
       request('SET_PROVIDER', { provider: 'openai', model: 'any' }),
     ]) {
       expect(await broker.handle(message, options)).toMatchObject({

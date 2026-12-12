@@ -124,9 +124,11 @@ export function createLinkedInAdapter(
         byte.toString(16).padStart(2, '0'),
       ).join('');
     });
-  const extract = options.adsUseLocalDisclosure
-    ? extractLivePostContent
-    : extractPostContent;
+  let disclosuresOnly = false;
+  const extract = (node: Element) =>
+    disclosuresOnly || options.adsUseLocalDisclosure
+      ? extractLivePostContent(node, disclosuresOnly)
+      : extractPostContent(node);
 
   function reportHealth(value: boolean) {
     if (healthy !== value) {
@@ -604,9 +606,18 @@ export function createLinkedInAdapter(
       return;
     }
     state.pending = null;
-    state.rendered = collapsePost(state.node, decision.matchedCategories, () =>
-      reveal(identity),
+    const primary = decision.matchedCategories[0]!;
+    state.rendered = collapsePost(
+      state.node,
+      decision.matchedCategories,
+      () => reveal(identity),
+      (category) => {
+        if (find(identity) !== state || !state.rendered) return;
+        callbacks?.onActivity?.('mistake', category);
+        reveal(identity);
+      },
     );
+    callbacks?.onActivity?.('collapse', primary);
     // display:none removes the host from intersection. Its replacement now
     // determines whether this post still has a visible subscriber.
     intersection?.unobserve(state.node);
@@ -631,8 +642,9 @@ export function createLinkedInAdapter(
     routeChanged() {
       validRoute();
     },
-    observe(nextRoot, nextCallbacks, signal) {
+    observe(nextRoot, nextCallbacks, signal, observationOptions) {
       stop();
+      disclosuresOnly = observationOptions?.disclosuresOnly === true;
       const currentObservation = ++observation;
       root = nextRoot;
       suspended = false;

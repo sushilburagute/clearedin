@@ -12,6 +12,7 @@ export function collapsePost(
   post: HTMLElement,
   categories: readonly CategoryId[],
   onReveal: () => void,
+  onMistake: (category: CategoryId) => void,
 ): RenderedPost {
   const attributes = ['hidden', 'style', 'inert', 'aria-hidden'] as const;
   const original = attributes.map(
@@ -43,6 +44,7 @@ export function collapsePost(
     button { padding: 8px 16px; border: 1px solid transparent; border-radius: 8px; color: var(--button-text); background: var(--accent); }
     summary { width: fit-content; max-width: 100%; padding: 10px 0; color: var(--muted); }
     button:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    details button { background: var(--surface); color: var(--accent); border-color: currentColor; white-space: normal; }
     p { margin: 0 0 8px; max-width: 65ch; }
   `;
   const section = document.createElement('section');
@@ -61,13 +63,23 @@ export function collapsePost(
   const summary = document.createElement('summary');
   summary.textContent = 'Why this post is hidden';
   const explanation = document.createElement('p');
+  const report = document.createElement('button');
+  report.type = 'button';
+  report.textContent = 'Incorrect match · Show post';
+  let primary = categories[0]!;
+  const flag = () => onMistake(primary);
+  report.addEventListener('click', flag);
+  const feedback = document.createElement('p');
+  feedback.textContent =
+    'This shows the post and counts a mistake for the first category in this browser session. No report is sent and your rules stay the same.';
   function updateCategories(matches: readonly CategoryId[]) {
+    primary = matches[0]!;
     const labels = matches.map((id) => CATEGORY_DEFINITION_BY_ID[id].label);
     label.textContent = `Hidden: ${labels[0] ?? 'Selected category'}`;
     explanation.textContent = `This post matched your Hide rules for ${labels.join(', ')}. Show keeps it visible for this page session. You can change your rules or check your provider and model in extension settings.`;
   }
   updateCategories(categories);
-  details.append(summary, explanation);
+  details.append(summary, explanation, feedback, report);
   header.append(label, show);
   section.append(header, details);
   shadow.append(style, section);
@@ -81,6 +93,7 @@ export function collapsePost(
     updateCategories,
     restore() {
       show.removeEventListener('click', onReveal);
+      report.removeEventListener('click', flag);
       placeholder.remove();
       for (const [name, value] of original) {
         if (value === null) post.removeAttribute(name);
