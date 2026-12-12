@@ -1,0 +1,283 @@
+{
+  "family": "chrome",
+  "timestamp": "2026-12-12T05:09:33.882Z",
+  "checks": [
+    {
+      "name": "packaged WXT extension loaded",
+      "passed": true
+    }
+  ],
+  "pending": [],
+  "version": "Chrome/158.0.8127.108",
+  "soak": {
+    "version": "0.1.0",
+    "sourceZipSha256": "a8009951309237fdcab372c10492bcaf44673dc73f932237ca08a1f03560cbe3",
+    "host": {
+      "os": "win32 10.0.26300",
+      "cpu": "13th Gen Intel(R) Core(TM) i7-13650HX",
+      "memoryBytes": 25463480320
+    },
+    "minutes": 30,
+    "elapsedMs": 1800109,
+    "cycles": 3513,
+    "requests": 3672,
+    "unexpectedRequests": 0,
+    "requestsInFlightHighWater": 1,
+    "feedLoads": 3,
+    "checkpoints": [
+      {
+        "key": "start",
+        "cycle": 0,
+        "elapsedMs": 2,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 104,
+        "restoredBy": "show",
+        "restoreMs": 5
+      },
+      {
+        "key": "pct25",
+        "cycle": 879,
+        "elapsedMs": 450311,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 218,
+        "restoredBy": "show",
+        "restoreMs": 9
+      },
+      {
+        "key": "pct50",
+        "cycle": 1755,
+        "elapsedMs": 900328,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 107,
+        "restoredBy": "show",
+        "restoreMs": 7
+      },
+      {
+        "key": "pct75",
+        "cycle": 2634,
+        "elapsedMs": 1350295,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 109,
+        "restoredBy": "show",
+        "restoreMs": 5
+      },
+      {
+        "key": "end",
+        "cycle": 3513,
+        "elapsedMs": 1800111,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 107,
+        "restoredBy": "pause",
+        "restoreMs": 29
+      }
+    ],
+    "scrollComparison": {
+      "baseline": {
+        "initial": {
+          "dom": {
+            "documents": 1,
+            "nodes": 871,
+            "jsEventListeners": 0
+          },
+          "heap": {
+            "usedSize": 439284,
+            "totalSize": 786432,
+            "embedderHeapUsedSize": 1360256,
+            "backingStorageSize": 6
+          },
+          "feed": {
+            "articles": 200,
+            "sponsored": 20,
+            "hidden": 0,
+            "owned": 0
+          }
+        },
+        "samples": 120,
+        "elapsedMs": 794.3000000000001,
+        "medianMs": 6.100000000000023,
+        "p95Ms": 6.2000000000000455,
+        "maxMs": 72.79999999999998,
+        "viewport": {
+          "width": 764,
+          "height": 485,
+          "dpr": 1
+        },
+        "scrollHeight": 20816,
+        "trace": {
+          "artifact": "chrome-soak-2026-12-12T05-09-33-882Z-7924-baseline-trace.json",
+          "bytes": 1351816,
+          "sha256": "6587210b75aefbfdb61bf3216f386b9fdc149da2302c49e8e796fdf13ce88bab"
+        },
+        "afterScroll": {
+          "dom": {
+            "documents": 1,
+            "nodes": 871,
+            "jsEventListeners": 0
+          },
+          "heap": {
+            "usedSize": 501688,
+            "totalSize": 786432,
+            "embedderHeapUsedSize": 897320,
+            "backingStorageSize": 6
+          },
+          "feed": {
+            "articles": 200,
+            "sponsored": 20,
+            "hidden": 0,
+            "owned": 0
+          }
+        }
+      },
+      "active": {
+        "samples": 120,
+        "elapsedMs": 727.3,
+        "medianMs": 6.099999999999909,
+        "p95Ms": 6.2000000000000455,
+        "maxMs": 6.600000000000023,
+        "viewport": {
+          "width": 764,
+          "height": 485,
+          "dpr": 1
+        },
+        "scrollHeight": 20904,
+        "trace": {
+          "artifact": "chrome-soak-2026-12-12T05-09-33-882Z-7924-active-trace.json",
+          "bytes": 6817205,
+          "sha256": "41f4968854d75f1fe9a113d366d7c930d3f6a3fc36112bf1c462342925a3aeb8"
+        }
+      }
+    },
+    "pageLongTasks": {
+      "count": 0,
+      "longestMs": 0,
+      "scopeCounts": {}
+    },
+    "disabled": {
+      "dom": {
+        "documents": 1,
+        "nodes": 871,
+        "jsEventListeners": 6
+      },
+      "heap": {
+        "usedSize": 1448664,
+        "totalSize": 1835008,
+        "embedderHeapUsedSize": 1066968,
+        "backingStorageSize": 133932
+      },
+      "feed": {
+        "articles": 200,
+        "sponsored": 20,
+        "hidden": 0,
+        "owned": 0
+      }
+    },
+    "initial": {
+      "dom": {
+        "documents": 1,
+        "nodes": 1331,
+        "jsEventListeners": 44
+      },
+      "heap": {
+        "usedSize": 2122608,
+        "totalSize": 2621440,
+        "embedderHeapUsedSize": 1584264,
+        "backingStorageSize": 141078
+      },
+      "feed": {
+        "articles": 200,
+        "sponsored": 20,
+        "hidden": 17,
+        "owned": 18
+      }
+    },
+    "halfTime": {
+      "dom": {
+        "documents": 1,
+        "nodes": 5013,
+        "jsEventListeners": 330
+      },
+      "heap": {
+        "usedSize": 2559416,
+        "totalSize": 3407872,
+        "embedderHeapUsedSize": 4503856,
+        "backingStorageSize": 141138
+      },
+      "feed": {
+        "articles": 200,
+        "sponsored": 20,
+        "hidden": 160,
+        "owned": 161
+      }
+    },
+    "active": {
+      "dom": {
+        "documents": 1,
+        "nodes": 4743,
+        "jsEventListeners": 310
+      },
+      "heap": {
+        "usedSize": 2549700,
+        "totalSize": 3407872,
+        "embedderHeapUsedSize": 4217904,
+        "backingStorageSize": 141155
+      },
+      "feed": {
+        "articles": 200,
+        "sponsored": 20,
+        "hidden": 150,
+        "owned": 151
+      }
+    },
+    "afterPause": {
+      "dom": {
+        "documents": 1,
+        "nodes": 691,
+        "jsEventListeners": 6
+      },
+      "heap": {
+        "usedSize": 2268408,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 1362960,
+        "backingStorageSize": 137270
+      },
+      "feed": {
+        "articles": 200,
+        "sponsored": 20,
+        "hidden": 0,
+        "owned": 0
+      }
+    },
+    "routeRecovery": {
+      "from": "/jobs/",
+      "to": "/feed/",
+      "transitionObservationMs": 500,
+      "requestsBeforeReload": 0,
+      "freshPostRequestsAfterReload": 1,
+      "classifiedAndHiddenMs": 336,
+      "mutationBurst": {
+        "addedInOneMutation": 120,
+        "providerRequests": 1,
+        "classifiedAndHiddenMs": 874,
+        "revealMs": 3,
+        "pauseProbeProviderRequests": 1,
+        "restoredAfterPause": {
+          "articles": 200,
+          "sponsoredVisible": 20,
+          "hiddenArticles": 0,
+          "ownedNodes": 0
+        }
+      }
+    },
+    "adsRule": {
+      "providerRequests": 0,
+      "revealMs": 2,
+      "restoredAfterPause": true
+    },
+    "keyless": {
+      "providerRequests": 0,
+      "corrections": 1,
+      "pauseAndResume": true,
+      "reset": true
+    }
+  }
+}
