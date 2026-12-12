@@ -68,6 +68,41 @@ async function click(label: string) {
 }
 
 describe('rendered extension surfaces (synthetic DOM)', () => {
+  it('restores focus after the local control is replaced unless the user moved on', async () => {
+    const session = createDemoSession();
+    const controller = createOptionsController(
+      session.client,
+      session.environment,
+    );
+    await act(async () =>
+      root.render(createElement(OptionsSurface, { controller })),
+    );
+    // Model browser blur when the clicked control becomes disabled. The real
+    // toolbar and keyboard transitions are also covered by the Chromium audit.
+    let focused: Element = button('Hide ads without a key');
+    Object.defineProperty(document, 'activeElement', {
+      configurable: true,
+      get: () => focused,
+    });
+    vi.stubGlobal('HTMLElement', window.HTMLElement);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    await click('Hide ads without a key');
+    focused = document.body;
+    const pause = button('Pause filtering');
+    const restored = vi.spyOn(pause, 'focus');
+    frames.shift()!(0);
+    expect(restored).toHaveBeenCalledOnce();
+    focused = pause;
+    await click('Pause filtering');
+    focused = button('Job hunt');
+    const resume = vi.spyOn(button('Resume ad filtering'), 'focus');
+    frames.shift()!(0);
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it('can start, pause and resume local filtering in both surfaces without a key, host permission or a test', async () => {
     const session = createDemoSession();
     const send = vi.spyOn(session.client, 'send');
@@ -150,7 +185,13 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
       expect(button('Save rules and limits').disabled).toBe(true);
     }
     expect(send).not.toHaveBeenCalled();
+    const saveStatus = document.querySelector(
+      '#save-preferences [role="status"]',
+    );
     await click('Job hunt');
+    expect(document.querySelector('#save-preferences [role="status"]')).toBe(
+      saveStatus,
+    );
     const select = document.querySelector<HTMLSelectElement>(
       '.ci-category select',
     )!;
@@ -184,6 +225,7 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
       'GET_SETTINGS',
       'GET_PUBLIC_STATUS',
     ]);
+    expect(saveStatus?.textContent).toBe('Rules and limits saved.');
     await click('Networking');
     expect(button('Hide ads without a key').disabled).toBe(true);
   });
@@ -650,6 +692,9 @@ describe('rendered extension surfaces (synthetic DOM)', () => {
     );
     await click('Reload status');
     expect(document.querySelector('h2')?.textContent).toBe('Setup needed');
+    expect(button('Set up feed filtering').disabled).toBe(false);
+    expect(document.querySelector('.ci-popup .ci-stats')).toBeNull();
+    expect(document.body.textContent).not.toContain('Reload the LinkedIn');
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 

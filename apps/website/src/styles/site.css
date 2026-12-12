@@ -95,7 +95,10 @@ svg {
 }
 
 .skip:focus {
-  top: 8px;
+  position: relative;
+  display: inline-flex;
+  top: 0;
+  margin-block: 8px;
 }
 
 .header {

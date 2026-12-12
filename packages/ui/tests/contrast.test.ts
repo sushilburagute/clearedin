@@ -54,6 +54,8 @@ describe('shared light and dark palette', () => {
     expect(css).toContain("@import './tokens.css'");
     expect(css).toContain(':focus-visible');
     expect(css).toContain('prefers-reduced-motion');
-    expect(css).toMatch(/max-width:\s*100vw/);
+    const popup = css.match(/\.ci-popup\s*\{([^}]+)\}/)?.[1];
+    expect(popup).toMatch(/max-width:\s*100%/);
+    expect(popup).not.toMatch(/max-width:\s*100vw/);
   });
 });

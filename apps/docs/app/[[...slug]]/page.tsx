@@ -31,8 +31,13 @@ export default async function Page({ params }: PageProps) {
 
   const { body: Content, toc } = await page.data.load();
   return (
-    <DocsPage toc={toc} tableOfContentPopover={{ enabled: false }}>
-      <DocsTitle>{page.data.title}</DocsTitle>
+    <DocsPage
+      tabIndex={-1}
+      aria-labelledby="guide-title"
+      toc={toc}
+      tableOfContentPopover={{ enabled: false }}
+    >
+      <DocsTitle id="guide-title">{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
       <DocsBody>
         <Content components={defaultMdxComponents} />

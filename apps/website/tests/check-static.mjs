@@ -63,6 +63,13 @@ for (const file of guides) {
     file,
   );
   assert.ok(document.querySelector('a[href="/docs/filtering/"]'), file);
+  assert.ok(document.querySelector('a[href="#nd-page"]'), file);
+  assert.ok(
+    document.querySelector(
+      'main #nd-page[tabindex="-1"][aria-labelledby="guide-title"] h1#guide-title',
+    ),
+    file,
+  );
   assert.equal(
     document.querySelector('script[src*="tag-manager"]'),
     null,

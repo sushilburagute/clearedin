@@ -122,8 +122,9 @@ export function Demo({
             ))}
           </details>
           <p className="demo-setup">
-            <a href="/docs/">Set up the extension</a> with a local build and
-            your own API key. Provider charges may apply.
+            <a href="/docs/">Set up the extension</a> to hide labeled ads
+            without a key. Other Hide rules need a provider key and may incur
+            charges.
           </p>
         </section>
         <section aria-labelledby="demo-feed" className="full-feed">
@@ -164,7 +165,8 @@ export function Demo({
                 className="link"
                 type="button"
                 data-reveal
-                aria-describedby={`title-${post.id} reason-${post.id}`}
+                aria-label={`Show this post — ${post.title}`}
+                aria-describedby={`reason-${post.id}`}
                 hidden
               >
                 Show this post

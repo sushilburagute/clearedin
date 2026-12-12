@@ -41,8 +41,9 @@ export function Studio({ posts, image }: StudioProps) {
           </a>
         </div>
         <p className="availability">
-          Development preview for Chrome and Firefox. Build it locally and bring
-          your own API key. Provider charges may apply.
+          Development preview for Chrome and Firefox. Hide labeled ads locally
+          without a key. Other Hide rules need your own provider key and may
+          incur charges.
         </p>
       </header>
       <section className="workbench" aria-labelledby="studio">
