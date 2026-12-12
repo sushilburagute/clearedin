@@ -104,9 +104,11 @@ export function assessQuality(
 ) {
   if (provenance !== 'adjudicated-live') return 'pending' as const;
   if (
+    report.samples < 200 ||
+    enabled.length === 0 ||
     !report.precision.interval95 ||
     !report.falseHides.interval95 ||
-    enabled.some((id) => !report.recall[id]?.interval95)
+    enabled.some((id) => (report.recall[id]?.denominator ?? 0) < 30)
   )
     return 'pending' as const;
   return report.precision.interval95[0]! >= 0.95 &&

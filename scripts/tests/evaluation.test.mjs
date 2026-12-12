@@ -6,6 +6,8 @@ import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REMOTE_CATEGORY_IDS } from '../../packages/contracts/src/primitives.ts';
+import { PROVIDER_CATALOG } from '../../packages/providers/src/catalog.ts';
+import { preflight } from '../../tests/evaluation/annotations.mjs';
 import {
   evaluate,
   proportion,
@@ -47,8 +49,8 @@ const version2Metadata = {
   preferenceProfileVersion: 'profile-1',
   resultOrigin: 'fixture',
 };
-function runEvaluation(input, output) {
-  return spawnSync(process.execPath, ['scripts/evaluate.mjs', input, output], {
+function runEvaluation(...args) {
+  return spawnSync(process.execPath, ['scripts/evaluate.mjs', ...args], {
     encoding: 'utf8',
   });
 }
@@ -237,11 +239,21 @@ test('the CLI distinguishes fixture output from recorded provider outcomes after
   for (const [inputMetadata, exitCode, status] of [
     [version2Metadata, 2, 'fixture'],
     [
-      { ...version2Metadata, resultOrigin: 'provider-run' },
-      0,
-      'passed-numeric-gates-only',
+      {
+        ...version2Metadata,
+        resultOrigin: 'provider-run',
+        provider: 'typesafe',
+        model: PROVIDER_CATALOG.typesafe.model,
+      },
+      2,
+      'unbound-review',
     ],
-    [metadata, 0, 'passed-numeric-gates-only'],
+    [
+      { ...version2Metadata, resultOrigin: 'provider-run' },
+      2,
+      'unrecognized-provider-or-model',
+    ],
+    [metadata, 2, 'legacy-unrecorded'],
   ]) {
     await writeFile(input, JSON.stringify({ ...inputMetadata, rows }));
     const result = runEvaluation(input, output);
@@ -255,6 +267,273 @@ test('the CLI distinguishes fixture output from recorded provider outcomes after
       inputMetadata.resultOrigin ?? 'legacy-unrecorded',
     );
   }
+  const withoutAttempts = {
+    ...version2Metadata,
+    resultOrigin: 'provider-run',
+    provider: 'typesafe',
+    model: PROVIDER_CATALOG.typesafe.model,
+    rows: rows.map((item) => ({ ...item, attempts: 0, costUsd: null })),
+  };
+  await writeFile(input, JSON.stringify(withoutAttempts));
+  assert.equal(runEvaluation(input, output).status, 2);
+  assert.match(await readFile(output, 'utf8'), /requires provider attempts/);
+});
+
+const { runDate, annotators, ...frozenMetadata } = version2Metadata;
+const frozen = { ...frozenMetadata, schemaVersion: 3 };
+test('each version 3 provider classification requires its own recorded attempt', () => {
+  const validate = (change, resultOrigin = 'provider-run') =>
+    validateEvaluation(
+      {
+        ...frozen,
+        runDate,
+        annotators,
+        provider: 'typesafe',
+        model: PROVIDER_CATALOG.typesafe.model,
+        resultOrigin,
+        rows: [
+          row,
+          { ...row, id: 'another', attempts: 0, costUsd: null, ...change },
+        ],
+      },
+      REMOTE_CATEGORY_IDS,
+    );
+  for (const change of [
+    {},
+    { actualHidden: false },
+    { actualHidden: false, predictions: [] },
+  ])
+    assert.deepEqual(validate(change), [
+      'Each provider classification requires a recorded attempt',
+    ]);
+  assert.deepEqual(validate({ attempts: 1 }), []);
+  assert.deepEqual(
+    validate({ actualHidden: false, abstained: true, predictions: [] }),
+    [],
+  );
+  assert.deepEqual(validate({}, 'fixture'), []);
+});
+
+const review = {
+  ...frozen,
+  annotators,
+  hide: ['job_posting'],
+  alwaysShow: ['referral'],
+  rows: [
+    {
+      id: 'a',
+      templateGroup: 'one',
+      split: 'test',
+      ratings: [['job_posting'], ['job_posting']],
+    },
+    {
+      id: 'b',
+      templateGroup: 'two',
+      split: 'test',
+      ratings: [
+        ['job_posting', 'referral'],
+        ['referral', 'job_posting'],
+      ],
+    },
+    {
+      id: 'c',
+      templateGroup: 'three',
+      split: 'test',
+      ratings: [[], ['job_posting']],
+      resolution: [],
+    },
+    { id: 'd', templateGroup: 'four', split: 'development', ratings: [[], []] },
+  ],
+};
+
+test('preflight compares sets, resolves disagreements, applies protection and checks attainable bounds', () => {
+  const result = preflight(review);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.summary.disagreements, 1);
+  assert.equal(result.summary.heldOut, 3);
+  assert.equal(result.summary.heldOutGroups, 3);
+  assert.equal(result.summary.positives.job_posting, 2);
+  assert.equal(result.summary.positiveGroups.job_posting, 2);
+  assert.equal(result.summary.expectedHides, 1);
+  assert.equal(result.summary.expectedVisible, 2);
+  assert(
+    result.failures.some((message) => message.includes('precision bound')),
+  );
+  assert(
+    result.failures.some((message) => message.includes('false-hide bound')),
+  );
+  assert(result.failures.some((message) => message.includes('job_posting')));
+});
+
+test('preflight checks sample support without treating repeated templates as new groups', () => {
+  const rows = Array.from({ length: 500 }, (_, index) => {
+    const split = index < 300 ? 'test' : 'development';
+    const labels = index < 100 ? REMOTE_CATEGORY_IDS : [];
+    return {
+      id: String(index),
+      templateGroup: split,
+      split,
+      ratings: [labels, labels],
+    };
+  });
+  const result = preflight({ ...review, alwaysShow: [], rows });
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.summary.heldOutGroups, 1);
+  assert.equal(result.summary.positiveGroups.job_posting, 1);
+  assert.equal(result.summary.positives.job_posting, 100);
+});
+
+test('preflight rejects incomplete, contaminated and contradictory reviews', () => {
+  const first = review.rows[0];
+  for (const change of [
+    { annotators: ['one', 'one'] },
+    { resultOrigin: 'provider-run' },
+    { hide: ['sponsored'] },
+    { alwaysShow: ['job_posting'] },
+    { rows: [first, first] },
+    { rows: [first, { ...first, id: 'other', split: 'development' }] },
+    { rows: [{ ...first, ratings: [[]] }] },
+    { rows: [{ ...first, ratings: [['job_posting'], []] }] },
+    { rows: [{ ...first, resolution: [] }] },
+    { rows: [{ ...first, ratings: [['unknown'], ['unknown']] }] },
+    { rows: [{ ...first, predictions: [] }] },
+    { rows: [{ ...first, text: 'private example' }] },
+  ]) {
+    const { issues } = preflight({ ...review, ...change });
+    assert(issues.length > 0);
+    assert(!issues.join('').includes('private example'));
+  }
+});
+
+test('CLI binds the complete held-out observations to the exact review before scoring', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'clearedin-review-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const annotation = join(directory, 'review.json');
+  const preflightReport = join(directory, 'counts.json');
+  const observed = join(directory, 'observations.json');
+  const output = join(directory, 'report.json');
+  const source = JSON.stringify(review);
+  await writeFile(annotation, source);
+  const check = runEvaluation('--preflight', annotation, preflightReport);
+  assert.equal(check.status, 2, check.stderr);
+  const counts = JSON.parse(await readFile(preflightReport, 'utf8'));
+  assert.equal(counts.status, 'insufficient-samples');
+  assert.equal(
+    counts.reviewSha256,
+    createHash('sha256').update(source).digest('hex'),
+  );
+  assert(!Object.hasOwn(counts, 'rows'));
+  const observation = {
+    id: 'a',
+    predictions: ['job_posting'],
+    actualHidden: true,
+    abstained: false,
+    latencyMs: 5,
+    attempts: 1,
+    costUsd: null,
+  };
+  const rows = [
+    { ...observation, id: 'c', predictions: [], actualHidden: false },
+    observation,
+    {
+      ...observation,
+      id: 'b',
+      predictions: ['job_posting', 'referral'],
+      actualHidden: false,
+    },
+  ];
+  const data = { ...frozen, runDate, reviewSha256: counts.reviewSha256, rows };
+  for (const change of [
+    { model: 'different' },
+    { resultOrigin: 'provider-run' },
+    { rows: rows.slice(1) },
+    { rows: [...rows, observation] },
+    { rows: [...rows, { ...observation, id: 'd' }] },
+    { rows: [{ ...rows[0], expectedHidden: true }, ...rows.slice(1)] },
+  ]) {
+    await writeFile(observed, JSON.stringify({ ...data, ...change }));
+    assert.equal(runEvaluation(observed, output, annotation).status, 1);
+  }
+  await writeFile(observed, JSON.stringify(data));
+  assert.equal(runEvaluation(observed, output).status, 1);
+  assert.equal(runEvaluation(observed, annotation, annotation).status, 1);
+  assert.equal(await readFile(annotation, 'utf8'), source);
+  await writeFile(annotation, source + '\n');
+  assert.equal(runEvaluation(observed, output, annotation).status, 1);
+  await assert.rejects(readFile(output), { code: 'ENOENT' });
+  await writeFile(annotation, source);
+  const result = runEvaluation(observed, output, annotation);
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(await readFile(output, 'utf8'));
+  assert.equal(report.evidence.annotations.reviewSha256, counts.reviewSha256);
+  assert.equal(report.report.samples, 3);
+  assert.equal(report.report.hidePrecision.value, 1);
+  assert.equal(report.report.falseHideRate.denominator, 2);
+  assert.equal(report.report.categoryRecall.job_posting.value, 1);
+  const mixed = rows.map((row) =>
+    row.id === 'b' ? { ...row, actualHidden: true } : row,
+  );
+  await writeFile(observed, JSON.stringify({ ...data, rows: mixed }));
+  assert.equal(runEvaluation(observed, output, annotation).status, 2);
+  const conflicted = JSON.parse(await readFile(output, 'utf8'));
+  assert(
+    conflicted.failures.some((message) => message.includes('observed hide')),
+  );
+});
+
+test('only a bound review and complete observations can pass numerical scoring', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'clearedin-bound-evaluation-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const annotation = join(dir, 'review.json'),
+    observed = join(dir, 'observed.json'),
+    report = join(dir, 'report.json');
+  // Simulate the wire format only. These invented rows never leave the test.
+  const meta = {
+    ...frozen,
+    resultOrigin: 'provider-run',
+    provider: 'typesafe',
+    model: PROVIDER_CATALOG.typesafe.model,
+  };
+  const examples = Array.from({ length: 500 }, (_, index) => {
+    const labels = index < 100 ? REMOTE_CATEGORY_IDS : [];
+    return {
+      id: String(index),
+      templateGroup: String(index),
+      split: index < 300 ? 'test' : 'development',
+      ratings: [labels, labels],
+    };
+  });
+  await writeFile(
+    annotation,
+    JSON.stringify({
+      ...meta,
+      annotators,
+      hide: ['job_posting'],
+      alwaysShow: [],
+      rows: examples,
+    }),
+  );
+  assert.equal(runEvaluation('--preflight', annotation, report).status, 0);
+  const { reviewSha256 } = JSON.parse(await readFile(report, 'utf8'));
+  const rows = examples.slice(0, 300).map(({ id, ratings }) => ({
+    id,
+    predictions: ratings[0],
+    actualHidden: ratings[0].length > 0,
+    abstained: false,
+    latencyMs: 10,
+    attempts: 1,
+    costUsd: null,
+  }));
+  await writeFile(
+    observed,
+    JSON.stringify({ ...meta, runDate, reviewSha256, rows }),
+  );
+  const result = runEvaluation(observed, report, annotation);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    JSON.parse(await readFile(report, 'utf8')).status,
+    'passed-numeric-gates-only',
+  );
 });
 
 test('the CLI omits invalid source text from JSON parse errors', async (t) => {

@@ -98,17 +98,17 @@ export const version2MetadataFields = [
 
 export function validateEvaluation(data, categories) {
   const issues = [];
-  if (![1, 2].includes(data?.schemaVersion) || !Array.isArray(data.rows))
+  if (![1, 2, 3].includes(data?.schemaVersion) || !Array.isArray(data.rows))
     return ['Expected versioned evaluation input with rows'];
   const fields =
-    data.schemaVersion === 2
+    data.schemaVersion >= 2
       ? [...metadataFields, ...version2MetadataFields]
       : metadataFields;
   for (const field of fields)
     if (typeof data[field] !== 'string' || !data[field].trim())
       issues.push(`Missing metadata: ${field}`);
   if (
-    data.schemaVersion === 2 &&
+    data.schemaVersion >= 2 &&
     !['fixture', 'provider-run'].includes(data.resultOrigin)
   )
     issues.push('Expected result origin: fixture or provider-run');
@@ -161,16 +161,30 @@ export function validateEvaluation(data, categories) {
       issues.push('Invalid usage or latency');
     if (row.abstained && (row.actualHidden || row.predictions?.length))
       issues.push('Abstention must not carry remote labels or hide a post');
+    if (
+      data.schemaVersion === 3 &&
+      data.resultOrigin === 'provider-run' &&
+      row.abstained === false &&
+      row.attempts === 0
+    )
+      issues.push('Each provider classification requires a recorded attempt');
+    if (data.schemaVersion === 3 && row.attempts === 0 && row.costUsd > 0)
+      issues.push('A positive cost requires a recorded attempt');
   }
   return [...new Set(issues)];
 }
 
-export function qualityGates(data, report, categories) {
+export function sampleGates(data, heldOutCount) {
   const failures = [];
   if (!data.rows.some((row) => row.split === 'development'))
     failures.push('A separate development split is required for calibration');
-  if (data.rows.length < 500 || report.samples < 200)
+  if (data.rows.length < 500 || heldOutCount < 200)
     failures.push('Need at least 500 total examples and 200 held-out examples');
+  return failures;
+}
+
+export function qualityGates(data, report, categories) {
+  const failures = sampleGates(data, report.samples);
   if ((report.hidePrecision.interval95?.[0] ?? 0) < 0.95)
     failures.push('Hide precision 95% lower bound below 95% or undefined');
   if ((report.falseHideRate.interval95?.[1] ?? 1) > 0.02)
