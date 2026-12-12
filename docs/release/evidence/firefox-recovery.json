@@ -1,0 +1,61 @@
+{
+  "family": "firefox",
+  "timestamp": "2026-12-12T05:24:37.196Z",
+  "checks": [
+    {
+      "name": "packaged WXT ZIP temporary add-on loaded",
+      "passed": true
+    },
+    {
+      "name": "default category shows normally",
+      "passed": true
+    },
+    {
+      "name": "credential entry waits for provider selection and host permission",
+      "passed": true
+    },
+    {
+      "name": "keyless filtering persists after reopening options",
+      "passed": true
+    },
+    {
+      "name": "keyless resume needs no selected provider",
+      "passed": true
+    },
+    {
+      "name": "saved rule survives reopening settings",
+      "passed": true
+    },
+    {
+      "name": "installed baseline version",
+      "passed": true
+    },
+    {
+      "name": "same Firefox extension ID running higher manifest version",
+      "passed": true
+    },
+    {
+      "name": "saved rule survives same-ID higher-version update",
+      "passed": true
+    },
+    {
+      "name": "same-ID update reads compact usage and preserves the paused state",
+      "passed": true
+    },
+    {
+      "name": "confirmed reset persists across reopening",
+      "passed": true
+    },
+    {
+      "name": "confirmed reset removes compact usage",
+      "passed": true
+    }
+  ],
+  "pending": [],
+  "upgrade": {
+    "from": "0.1.0",
+    "to": "0.1.1",
+    "sourceZipSha256": "78674b7fede86ebfb6c2c672c781c952351597cca765f15eb43335675a7d71b6"
+  },
+  "version": "162.0"
+}

@@ -2,6 +2,8 @@
 
 ClearedIn is a development preview. The [release ledger](gates.json) records the status, accountable role, reason, and evidence for each launch decision. Public distribution requires a written platform decision, accepted provider and credential handling, quality and accessibility evidence, and named privacy, release, and incident owners. Verify policies on the submission date. [LinkedIn](https://www.linkedin.com/help/linkedin/answer/a1341387) · [Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) · [Mozilla Add-ons](https://extensionworkshop.com/documentation/publish/add-on-policies/)
 
+See the [distribution decision and request draft](distribution.md) for the scope of the public demo, offline tests and any future supervised trial.
+
 ## Qualification order
 
 1. Run Chrome first. Use the [packaged synthetic feed](../../tests/performance/README.md#packaged-chrome-soak) with `--ads-smoke --route-smoke`. Start without a key. Verify that only labeled ads collapse, correction restores the post, Pause restores all posts and the synthetic provider receives zero Ads-only requests. Then run the separate simulated provider tests.
@@ -28,6 +30,8 @@ pnpm release:check
 The browser archives are under `apps/extension/.output/`. The static site is in `apps/website/dist/`. Artifact checks compare each browser ZIP with the inspected build. Release preparation archives every tracked file at the recorded commit, including the workspace packages, lockfiles, dotfiles and build instructions. WXT's extension-only source ZIP is disabled.
 
 `.release/inventory.json` records the commit, website build environment and SHA-256 hashes for the archives and source files. Run the verifier from the candidate commit. It checks the inventory and every archived source file against the checked-out Git commit before installing frozen dependencies in a temporary directory. It rebuilds both browser ZIPs byte for byte and compares the path and digest of every website file. CI retains the inventory, rebuild results and Mozilla validator report with the development bundle.
+
+The [store review packet](store-review.md) in `.release/store-review.zip` includes a listing draft, data disclosures, three actual settings screenshots, the extension icon and a manifest summary with both package hashes. It is for review only. The source archive and browser packages remain separate.
 
 CI validates all 11 release decisions and their evidence references. Both an approval and a waiver require a named owner and a repository evidence file. Run `pnpm release:check` for the publication decision. It exits 2 while any decision is pending or failed. An accepted tag and release-owner signoff are still outstanding.
 
